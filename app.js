@@ -146,7 +146,7 @@ const initMap = () => {
   mk.t = new maplibregl.Marker({element:mkEl('mk tgt'),draggable:true}); mk.l1 = new maplibregl.Marker({element:mkEl('lbl')}); mk.l2 = new maplibregl.Marker({element:mkEl('lbl')}); mk.ri = [0,1,2,3].map(() => new maplibregl.Marker({element:mkEl('lbl')}));
   mk.p.on('drag', () => { if (!gpsOn) { const l = mk.p.getLngLat(); plan[hole().key] = [l.lng,l.lat]; draw(); } });
   mk.t.on('drag', () => { const l = mk.t.getLngLat(); target = [l.lng,l.lat]; draw(); });
-  map.on('load', () => { mapReady = true; setTimeout(() => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'),5000); draw(); fit(true); });
+  map.on('style.load', () => { mapReady = true; setTimeout(() => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'),5000); draw(); fit(true); });
   map.on('data', e => { if (!tilesOk && e.tile && (e.sourceId==='esri'||e.sourceId==='lgl')) { tilesOk = true; draw(); } });
   let errN = 0; map.on('error', e => { if (S.layer==='lgl' && e.sourceId==='lgl' && ++errN===6) { toast('LGL-Luftbild lädt nicht, ich nehme Esri'); setLayer('esri'); } });
   map.on('click', e => { const p = [e.lngLat.lng,e.lngLat.lat], h = hole();
