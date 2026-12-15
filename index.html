@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Hetzenhof Caddie</title>
+<meta name="claude:search" content="Golf-Caddie fürs Handy, eingerichtet für den Golfclub Hetzenhof. Zeigt Entfernungen zum Grün auf einer drehbaren Karte, misst die Fahne per Foto oder mit zwei Bildern, rechnet Wind und Höhe ein und schlägt einen Schläger vor. Fragt zum Start nach Schleife, Startloch und Schlägern, gibt Infos zu jeder Bahn und führt die Scorekarte für bis zu vier Spieler. Tannengrün mit signalroter Fahne; auch bekannt als Golf-GPS, Rangefinder oder Birdiebook.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Caddie">
+<meta name="theme-color" content="#0f3328">
+<link rel="stylesheet" href="lib/maplibre-gl.css">
+<style>
+@font-face{font-family:BC;font-weight:600;src:url(lib/barlow-condensed-latin-600-normal.woff2)}
+@font-face{font-family:BC;font-weight:700;src:url(lib/barlow-condensed-latin-700-normal.woff2)}
+@font-face{font-family:B;font-weight:400;src:url(lib/barlow-latin-400-normal.woff2)}
+@font-face{font-family:B;font-weight:600;src:url(lib/barlow-latin-600-normal.woff2)}
+:root{color-scheme:light dark;--pine:#0f3328;--pine2:#1a4a3a;--onpine:#f2f7f1;--soft:#a9c8b8;--flag:#ff4b26;--bg:light-dark(#fff,#0b1f19);--ink:light-dark(#10241d,#eef5ee);--mute:light-dark(#50655c,#9db8ab);--line:light-dark(#d5dfd8,#24443a);--field:light-dark(#edf3ee,#143229);--sand:#f1d58a;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 B,system-ui,sans-serif;display:flex;flex-direction:column;-webkit-user-select:none;user-select:none}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--flag);outline-offset:2px}
+h1,h2,h3{font-family:BC,sans-serif;font-weight:700;line-height:1.05;margin:0}h2{font-size:34px}h3{font-size:23px}p{margin:0}
+.n{font-family:BC,sans-serif;font-weight:700;font-variant-numeric:tabular-nums}.mute{color:var(--mute);font-size:14px}
+#main{flex:1;position:relative;min-height:0}.view{position:absolute;inset:0;display:none}.view.on{display:block}
+.pad{overflow-y:auto;padding:calc(18px + var(--st)) 16px 28px;-webkit-overflow-scrolling:touch}.pad>*{max-width:680px;margin-inline:auto}
+.btn{min-height:48px;padding:0 18px;border-radius:10px;background:var(--pine);color:var(--onpine);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center}
+.btn.red{background:var(--flag);color:#210700}.btn.lt{background:var(--field);color:var(--ink)}.btn:disabled{opacity:.45}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>.btn{flex:1 1 140px}.row>.btn[data-a=prev],.row>.btn[data-a=next]{flex:none;width:52px;padding:0;font-size:26px}.row>.btn[data-rm]{flex:none;width:48px;padding:0}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chips button{min-height:44px;padding:0 15px;border-radius:22px;background:var(--field);font-weight:600}.chips button[aria-pressed=true]{background:light-dark(#0f3328,#8fd0b0);color:light-dark(#f2f7f1,#0b1f19)}
+input:not([type=range]):not([type=checkbox]),select{min-height:46px;width:100%;border:1.5px solid var(--line);border-radius:9px;background:var(--bg);padding:0 11px;font-size:16px;-webkit-user-select:text;user-select:text}
+input[type=range]{width:100%;accent-color:var(--flag);height:44px}
+label.f{display:block;font-size:14px;color:var(--mute)}label.f>*{margin-top:4px;color:var(--ink)}
+.step{display:flex;align-items:center;gap:4px}.step button{width:46px;height:46px;border-radius:50%;background:var(--field);font-size:24px;line-height:1}.step b{min-width:46px;text-align:center;font:700 30px BC}
+section{padding:20px 0;border-top:1px solid var(--line)}section>*+*{margin-top:12px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="main">
+
+<style>
+#map{position:absolute;inset:0;background:#2d6b47}
+.top{position:absolute;inset:0 0 auto;padding:calc(8px + var(--st)) 10px 10px;background:var(--pine);color:var(--onpine);display:grid;grid-template-columns:46px 1fr 46px;align-items:center;z-index:3}
+.top>button:not(#holeBtn){height:46px;border-radius:50%;font-size:32px;line-height:1;background:var(--pine2)}
+#holeBtn{height:48px;border-radius:12px;font-size:15px;line-height:1.2;background:none;display:flex;justify-content:center;align-items:center;gap:12px;font-size:15px}#holeBtn b{font:700 38px/1 BC}#holeBtn span{text-align:left;line-height:1.2}
+.plate{position:absolute;left:10px;top:calc(78px + var(--st));background:var(--pine);color:var(--onpine);border-radius:12px;padding:9px 14px 10px;z-index:2;min-width:132px}
+.plate .big{font-size:72px;line-height:.86;display:block}.plate small{font-size:14px;color:var(--soft);display:block}.plate .fb{display:flex;gap:14px;margin-top:6px;font-size:22px;line-height:1}.plate .fb small{font-size:13px}
+.tools{position:absolute;right:10px;top:calc(78px + var(--st));z-index:2;display:grid;gap:8px;justify-items:end}
+.tools .t{min-width:48px;height:46px;border-radius:10px;background:var(--pine);color:var(--onpine);font-weight:600;font-size:14px;padding:0 10px}.tools .t[aria-pressed=true]{background:var(--flag);color:#210700}
+#wind{width:96px;height:96px;border-radius:50%;background:var(--pine)}
+#msg{position:absolute;left:10px;right:10px;bottom:104px;z-index:2;background:var(--bg);border-radius:12px;padding:12px 14px;font-size:15px;display:none}#msg.on{display:block}#msg .row{margin-top:10px}
+#rec{position:absolute;left:10px;right:10px;bottom:10px;z-index:2;height:84px;background:var(--bg);color:var(--ink);border-radius:14px;display:grid;grid-template-columns:78px 1fr auto;align-items:center;gap:8px;padding:6px 16px 6px 8px;text-align:left;width:calc(100% - 20px)}
+#rec b{font:700 31px/1 BC;display:block}#rec .n{font-size:40px;line-height:.9;text-align:right}#rec small{font-size:13px;color:var(--mute);display:block}
+.club svg{width:100%;height:100%;display:block}.club img{width:100%;height:100%;object-fit:contain;display:block}
+.mk{width:26px;height:26px;border-radius:50%;background:#1d74ff;border:4px solid #fff}.mk.flag{background:none;border:0;width:30px;height:44px}.mk.tgt{background:none;border:3px solid #fff;width:30px;height:30px;box-shadow:inset 0 0 0 2px #0f3328}.lbl{font:700 17px BC;color:#fff;background:#0f3328;padding:1px 7px;border-radius:5px;white-space:nowrap;pointer-events:none}.lbl.sand{background:var(--sand);color:#2b2000}
+.maplibregl-ctrl-bottom-left,.maplibregl-ctrl-bottom-right{bottom:98px!important}.maplibregl-ctrl-attrib{font-size:11px;color:#222}
+</style>
+<div class="view on" id="v-map">
+ <div id="map"></div>
+ <div class="top"><button id="prev" aria-label="Vorheriges Loch">‹</button><button id="holeBtn" aria-label="Loch wählen"></button><button id="next" aria-label="Nächstes Loch">›</button></div>
+ <div class="plate" id="plate" aria-live="polite"></div>
+ <div class="tools"><button id="wind" aria-label="Wind und Kompass"></button><button class="t" id="gpsBtn" aria-pressed="false">GPS</button><button class="t" id="infoBtn">Loch-Info</button><button class="t" id="dBtn" aria-pressed="false">3D</button><button class="t" id="hazBtn">Hindernisse</button></div>
+ <div id="msg"></div>
+ <button id="rec"></button>
+</div>
+
+<style>
+#v-cam{background:#06150f;color:#fff}
+#video,#cv{position:absolute;inset:0;width:100%;height:100%}#video{object-fit:cover}#cv{touch-action:none;display:none}
+.home{position:absolute;inset:0;overflow-y:auto;background:var(--bg);color:var(--ink);padding:calc(18px + var(--st)) 16px 24px}.home>*{max-width:620px;margin-inline:auto}
+.way{display:grid;grid-template-columns:104px 1fr;gap:14px;align-items:center;width:100%;text-align:left;background:var(--pine);color:var(--onpine);border-radius:16px;padding:14px;margin-top:14px;position:relative;overflow:hidden}
+.way.two{background:var(--flag);color:#210700}.way b{font:700 29px/1 BC;display:block;margin-bottom:5px}.way span{font-size:15px;line-height:1.35;display:block}.way svg{width:104px;height:104px}.way input{position:absolute;inset:0;opacity:0;width:100%;height:100%;font-size:0}
+.chud{position:absolute;left:0;right:0;top:0;padding:calc(10px + var(--st)) 12px 12px;background:#06150fd9;display:none;align-items:center;gap:10px;z-index:3;font-weight:600;font-size:17px;line-height:1.25}.chud button{flex:none;width:46px;height:46px;border-radius:50%;background:#ffffff26;font-size:22px}
+.cbot{position:absolute;left:0;right:0;bottom:0;background:var(--bg);color:var(--ink);border-radius:18px 18px 0 0;padding:14px 16px 14px;display:none;z-index:3;max-height:62%;overflow-y:auto}.cbot>*+*{margin-top:10px}
+#shut{position:absolute;left:50%;bottom:22px;width:82px;height:82px;margin-left:-41px;border-radius:50%;background:var(--flag);border:6px solid #fff;display:none;z-index:3}
+#aim{position:absolute;left:50%;top:50%;width:90px;height:150px;margin:-75px 0 0 -45px;display:none;pointer-events:none;z-index:2}
+#tilt{position:absolute;left:14px;bottom:40px;z-index:3;display:none;font-size:24px}#zoomBox{position:absolute;right:12px;bottom:36px;z-index:3;display:none}#zoomBox button{height:46px;min-width:50px;border-radius:23px;background:#ffffff33;font-weight:600}#zoomBox button[aria-pressed=true]{background:#fff;color:#06150f}
+.res{display:flex;align-items:flex-end;gap:14px}.res .n{font-size:68px;line-height:.82}.res .pm{font-size:15px;color:var(--mute);line-height:1.3}
+</style>
+<div class="view" id="v-cam">
+ <div class="home" id="camHome">
+  <h2>Fahne messen</h2>
+  <p class="mute" style="margin-top:6px">Am genauesten mit 2× Zoom. Für das iPhone 15 ist die Optik schon eingestellt.</p>
+  <div class="way"><svg viewBox="0 0 104 104" aria-hidden="true"><rect width="104" height="104" rx="10" fill="#1a4a3a"/><path d="M0 78q52-20 104 0v26H0z" fill="#4b9a5f"/><path d="M54 80V20" stroke="#fff" stroke-width="3"/><path d="M55 20l28 9-28 10z" fill="#ff4b26"/><path d="M34 20h10M34 80h10M39 20v60" stroke="#f1d58a" stroke-width="3" fill="none"/></svg><div><b>Ein Foto</b><span>Fahne oben und unten markieren. Schnell und gut bis etwa 150 m.</span></div><input type="file" id="f1" accept="image/*" capture="environment" aria-label="Ein Foto aufnehmen"></div>
+  <div class="way two"><svg viewBox="0 0 104 104" aria-hidden="true"><rect width="104" height="104" rx="10" fill="#ffb39f"/><path d="M52 16L18 90M52 16l34 74" stroke="#210700" stroke-width="3" stroke-dasharray="5 5"/><path d="M18 90h68" stroke="#210700" stroke-width="4"/><circle cx="18" cy="90" r="8" fill="#210700"/><circle cx="86" cy="90" r="8" fill="#210700"/><path d="M52 34V10l17 6-17 6" fill="#0f3328" stroke="#0f3328" stroke-width="3"/></svg><div><b>Zwei Fotos</b><span>Einige Schritte seitlich gehen, zweites Foto machen. Braucht keine Fahnenhöhe.</span></div><input type="file" id="f2" accept="image/*" capture="environment" aria-label="Erstes von zwei Fotos aufnehmen"></div>
+  <div class="row" style="margin-top:14px"><button class="btn lt" id="live">Live-Sucher</button><label class="btn lt" style="position:relative;flex:1 1 140px">Aus Fotos<input type="file" id="f3" accept="image/*" style="position:absolute;inset:0;opacity:0"></label></div>
+  <div class="row" style="margin-top:10px"><button class="btn lt" id="try1">Üben: ein Foto</button><button class="btn lt" id="try2">Üben: zwei Fotos</button></div>
+  <section style="margin-top:20px"><h3>Fahnenstock</h3><p class="mute">Üblich sind 2,13 m (7 Fuß). Miss ihn am Hetzenhof einmal nach: 5 cm Fehler machen bei 150 m gut 3 m aus.</p><label class="f">Höhe in Metern<input id="flagH" type="number" inputmode="decimal" step="0.01" min="1" max="4"></label></section>
+ </div>
+ <video id="video" playsinline muted></video><canvas id="cv"></canvas>
+ <svg id="aim" viewBox="0 0 90 150" fill="none" stroke="#fff" stroke-width="3"><path d="M2 24V2h22M66 2h22v22M2 126v22h22M66 148h22v-22M45 58v34M28 75h34"/></svg>
+ <div class="chud" id="chud"><button id="cx" aria-label="Schließen">✕</button><span id="chint"></span></div>
+ <div id="tilt" class="n"></div><div id="zoomBox"></div><button id="shut" aria-label="Auslösen"></button>
+ <div class="cbot" id="cbot"></div>
+</div>
+
+<style>
+.hero{background:var(--pine);color:var(--onpine);margin:calc(-18px - var(--st)) -16px 0!important;max-width:none!important;padding:calc(20px + var(--st)) 16px 18px}.hero>*{max-width:680px;margin-inline:auto}
+.hero .club{height:150px;margin:2px auto 0}.hero h2{font-size:52px}.hero .sub{color:var(--soft);font-size:16px;margin-top:4px}
+.calc{display:grid;gap:0}.calc div{display:flex;justify-content:space-between;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line)}.calc div:last-child{border:0;font-weight:600}.calc b{font:700 25px/1 BC}
+.br{display:grid;grid-template-columns:46px 1fr 84px 74px;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}.br .club{height:46px}.br b{font-weight:600;display:block;line-height:1.2}.br small{font-size:13px;display:block}.br input{text-align:right}.br select{padding:0 6px!important}
+.comp{display:grid;grid-template-columns:148px 1fr;gap:16px;align-items:center}.comp svg{width:148px;height:148px}
+</style>
+<div class="view pad" id="v-club">
+ <div class="hero" id="hero"></div>
+ <section style="border:0"><h3>So kommt die Zahl zustande</h3><div class="calc" id="calc"></div></section>
+ <section><h3>Wind und Kompass</h3><div class="comp"><div id="comp"></div><div><p id="windTxt"></p><button class="btn lt" id="compBtn" style="margin-top:10px">Kompass starten</button></div></div>
+  <div class="row"><label class="f" style="flex:1">Wind (km/h)<input id="wS" type="number" inputmode="numeric" min="0" max="120"></label><label class="f" style="flex:1">kommt aus<select id="wD"></select></label></div><button class="btn lt" id="wAuto">Wetter neu laden</button></section>
+ <section><h3>Schlag messen</h3><p class="mute" id="shotTxt"></p><div class="row" id="shotRow"></div></section>
+ <section><h3>Deine Schläger</h3><p class="mute">Loft und Carry in Metern. Leerst du eine Weite, schätze ich sie wieder über den Loft.</p><div id="bag" class="bl"></div><button class="btn" id="bagBtn">Schläger auswählen</button></section>
+ <section><h3>Turniermodus</h3><label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="tour" style="width:26px;height:26px;accent-color:var(--flag);flex:none"><span>Nur reine Entfernungen, ohne Höhe, Windkorrektur und Schlägerempfehlung. Ob das Handy erlaubt ist, entscheidet die Spielleitung.</span></label></section>
+</div>
+
+<style>
+.pl{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}.pl b{font:700 24px/1.1 BC;display:block;overflow:hidden;text-overflow:ellipsis}
+.sc{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums;table-layout:fixed}.sc th,.sc td{padding:0 2px;height:38px;text-align:center;border-bottom:1px solid var(--line);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sc th{font-size:13px;color:var(--mute);font-weight:600}.sc .cur{background:var(--field)}.sc .sum td{font-weight:600;background:var(--pine);color:var(--onpine)}
+.sc i{font-style:normal;display:inline-grid;place-items:center;width:28px;height:28px;font-weight:600}.sc .e,.sc .b{border:2px solid var(--flag);border-radius:50%}.sc .e{background:var(--flag);color:#210700}.sc .o,.sc .d{border:1.5px solid var(--mute)}.sc .d{background:var(--field)}
+.tot{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.tot div{background:var(--pine);color:var(--onpine);border-radius:12px;padding:12px 14px}.tot .n{font-size:46px;line-height:.95;display:block}.tot small{font-size:14px;color:var(--soft)}
+</style>
+<div class="view pad" id="v-score"><div id="score"></div></div>
+</div>
+
+<style>
+nav{display:grid;grid-template-columns:1fr 92px 1fr 1fr;background:var(--pine);color:var(--onpine);padding:6px 6px calc(6px + var(--sb));flex:none;z-index:5}
+nav button{min-height:52px;font-size:14px;font-weight:600;color:var(--soft);display:grid;justify-items:center;align-content:center;gap:2px;border-radius:12px}nav button[aria-current=page]{color:#fff;background:var(--pine2)}nav svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav button#n-cam,nav button#n-cam[aria-current=page]{background:var(--flag);color:#210700}
+dialog{border:0;border-radius:18px 18px 0 0;background:var(--bg);color:var(--ink);width:100%;max-width:640px;margin:auto auto 0;padding:18px 16px calc(18px + var(--sb));max-height:82%;overflow-y:auto}dialog::backdrop{background:#06150f99}dialog>*+*{margin-top:12px}
+.grid9{display:grid;grid-template-columns:repeat(9,1fr);gap:5px}.grid9 button{height:46px;border-radius:8px;background:var(--field);font:700 21px BC}.grid9 button[aria-pressed=true]{background:var(--flag);color:#210700}
+.hz{display:grid;grid-template-columns:1fr auto auto;gap:18px;padding:9px 0;border-bottom:1px solid var(--line);align-items:baseline}.hz b{font:700 25px/1 BC}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:100px;background:#06150f;color:#fff;padding:11px 18px;border-radius:24px;font-size:15px;z-index:30;display:none;max-width:88%;text-align:center}
+</style>
+<nav>
+<button id="n-map" data-v="map"><svg viewBox="0 0 24 24"><path d="M7 21V3l11 4-11 4M3 21h14"/></svg>Platz</button>
+<button id="n-cam" data-v="cam"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13.5" r="3.6"/></svg>Messen</button>
+<button id="n-club" data-v="club"><svg viewBox="0 0 24 24"><path d="M17 2l-5 13M12 15c-5-1-8 1-8 4 0 2 2 2 4 2 3 0 5-2 4-6z"/></svg>Schläger</button>
+<button id="n-score" data-v="score"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16"/></svg>Score</button>
+</nav>
+
+<style>
+#start{position:fixed;inset:0;z-index:20;background:var(--bg);display:none;flex-direction:column}#start.on{display:flex}
+#stHead{background:var(--pine);color:var(--onpine);padding:calc(12px + var(--st)) 16px 0;flex:none}#stHead h1{font-size:30px;max-width:640px;margin:auto;padding-bottom:10px}#stHead div{max-width:640px;margin:auto;display:flex;gap:8px;font-size:15px;color:var(--soft)}#stHead span{flex:1;padding:6px 0 9px;border-bottom:4px solid var(--pine2)}#start[data-step="1"] #stHead span:first-child,#start[data-step="2"] #stHead span:last-child{border-color:var(--flag);color:#fff;font-weight:600}
+#stBody{flex:1;overflow-y:auto;padding:20px 16px 26px;-webkit-overflow-scrolling:touch}#stBody>*{max-width:640px;margin-inline:auto}#stBody h3{margin-top:24px;margin-bottom:8px}#stBody .mute+.grid9{margin-top:5px}#stBody .grid9+.mute{margin-top:10px}
+#stFoot{flex:none;display:flex;gap:10px;padding:10px 16px calc(12px + var(--sb));border-top:1px solid var(--line)}#stFoot .btn{flex:1;min-height:54px;font-size:18px}
+.loops{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}.loops button{background:var(--field);border-radius:12px;padding:11px 10px;text-align:left;align-content:start;display:grid;gap:2px}.loops b{font:700 27px/1 BC}.loops span{font-size:13px;line-height:1.25;overflow-wrap:anywhere}.loops button[aria-pressed=true]{background:light-dark(#0f3328,#8fd0b0);color:light-dark(#f2f7f1,#0b1f19)}
+.peek{background:var(--field);border-radius:14px;padding:14px;margin-top:14px}.peek p{font-size:15px;margin-top:8px}
+.ih{display:flex;gap:14px;align-items:center;line-height:1.3}.ih>b{font:700 54px/.9 BC}.ih strong{font:700 22px/1.1 BC}
+#stBody h2+.mute{margin-top:6px}#stBody #sets{margin-top:12px}#bar{margin-top:18px;touch-action:pan-y}.cols{display:grid;grid-template-columns:repeat(16,1fr);height:158px}.cols button{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;height:100%;padding:0 1.5px}.cols i{display:block;width:100%;background:var(--line);border-radius:4px 4px 0 0}.cols span{font:600 15px/20px BC;color:var(--mute);flex:none}.cols [aria-pressed=true] i{background:light-dark(#1a4a3a,#4f9d7c)}.cols [aria-pressed=true] span{color:var(--ink);font-weight:700}.cols .mid[aria-pressed=true] i{background:var(--flag)}
+.rail{position:relative;height:50px;touch-action:none}.rail::before,.fill{content:"";position:absolute;top:21px;height:8px;border-radius:4px;background:var(--line);left:0;right:0}.fill{background:light-dark(#1a4a3a,#4f9d7c)}.grip{position:absolute;top:1px;width:48px;height:48px;margin-left:-24px;display:grid;place-items:center;touch-action:none}.grip::after{content:"";width:32px;height:32px;border-radius:50%;background:var(--flag);border:4px solid var(--bg);box-shadow:0 0 0 2px var(--flag)}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}#cnt{margin-top:10px;text-align:center}
+#tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}#tiles button{border-radius:12px;background:var(--field);padding:6px 3px 8px;display:grid;justify-items:center;text-align:center;align-content:start;opacity:.62;border:2.5px solid transparent}#tiles button[aria-pressed=true]{opacity:1;border-color:var(--flag);background:var(--bg)}#tiles .club{height:54px;width:60px}#tiles b{font:700 16px/1.1 BC}#tiles small{font-size:13px;color:var(--mute);line-height:1.3}
+.plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px}.plan div{background:var(--field);border-radius:12px;padding:8px;text-align:center}.plan .club{display:block;height:58px}.plan b{font:700 19px/1.1 BC;display:block}.plan small{font-size:14px;color:var(--mute)}
+.tl{display:grid;grid-template-columns:48px 1fr 60px;gap:8px;align-items:center;min-height:30px}.tl i{height:14px;border-radius:4px;background:light-dark(#1a4a3a,#4f9d7c)}.tl b{font:700 20px BC;text-align:right}
+textarea{font:inherit;width:100%;border:1.5px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);padding:9px 11px;font-size:16px;-webkit-user-select:text;user-select:text}
+</style>
+<div id="start" data-step="1"><div id="stHead"><h1>Hetzenhof Caddie</h1><div><span>Löcher</span><span>Bag</span></div></div><div id="stBody"></div><div id="stFoot"></div></div>
+<dialog id="dlg"></dialog><div id="toast" role="status"></div>
+<script src="lib/maplibre-gl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

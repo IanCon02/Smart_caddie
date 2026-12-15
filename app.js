@@ -1,0 +1,461 @@
+{
+'use strict';
+/* ---------- Platzdaten Hetzenhof (Meter, aus Online-Scorekarten) ---------- */
+const COURSE = {lat:48.7807, lon:9.6905, loops:{
+ A:{name:'Hohenstaufen',par:[4,3,4,5,4,3,4,4,5],si:[11,15,13,5,1,9,3,17,7],len:{w:[324,157,368,567,390,138,400,335,553],g:[319,145,349,528,355,129,376,306,547],b:[287,134,302,467,333,116,326,306,492],r:[282,125,278,420,295,100,307,263,488]}},
+ B:{name:'Rechberg',par:[4,4,3,5,4,3,4,3,5],si:[7,15,11,5,3,9,1,17,13],len:{w:[392,315,167,572,360,186,429,165,468],g:[366,305,142,497,317,172,375,147,458],b:[319,259,142,484,307,146,350,138,417],r:[313,250,109,413,280,136,294,113,387]}},
+ C:{name:'Stuifen',par:[3,4,5,4,4,4,5,3,4],si:[9,15,7,5,1,11,13,17,3],len:{w:[158,278,482,424,419,336,479,130,376],g:[147,273,478,419,415,330,474,130,369],b:[127,251,437,377,370,292,436,114,324],r:[117,246,432,373,365,286,431,114,316]}}}};
+const TEES = {w:'Weiß',g:'Gelb',b:'Blau',r:'Rot'};
+/* Eigene Schlägergrafiken: id -> Bilddatei, z. B. {i7:'eisen/7.png'} */
+const CLUB_ART = {};
+/* id, Name, Form, üblicher Loft, Kurzname, wählbarer Loftbereich. Reihenfolge = Loft, das 7er liegt in der Mitte */
+const CLUBS = [['d','Driver','w',10.5,'D',8,14],['w3','Holz 3','w',15,'3W',13,17],['w5','Holz 5','w',18,'5W',17,21],['h4','Hybrid 4','h',22,'4H',20,24],['h5','Hybrid 5','h',25,'5H',24,28],['i4','Eisen 4','i',23,'4',19,25],['i5','Eisen 5','i',26,'5',21,28],['i6','Eisen 6','i',29,'6',24,32],['i7','Eisen 7','i',33,'7',27,36],['i8','Eisen 8','i',37,'8',31,40],['i9','Eisen 9','i',42,'9',36,44],['pw','Pitching Wedge','i',46,'PW',41,48],['gw','Gap Wedge','i',50,'GW',47,52],['aw','Approach Wedge','i',52,'AW',48,54],['sw','Sandwedge','i',56,'SW',53,58],['lw','Lobwedge','i',60,'LW',57,64]];
+const SETS = {half:['w3','i5','i7','i9','sw'],full:['d','w3','w5','h4','i5','i6','i7','i8','i9','pw','gw','sw']};
+/* Weite relativ zum eigenen 7er, nach Loft (grobe Durchschnittskurve) */
+const CURVE = [[8,1.58],[10.5,1.54],[15,1.42],[18,1.32],[22,1.25],[26,1.15],[29,1.08],[33,1],[37,.92],[42,.85],[46,.75],[50,.68],[52,.64],[56,.54],[60,.43],[64,.35]];
+const curve = l => { for (let k=1;k<CURVE.length;k++) if (l<=CURVE[k][0]) { const [a,b] = [CURVE[k-1],CURVE[k]]; return a[1]+(b[1]-a[1])*Math.max(0,(l-a[0])/(b[0]-a[0])); } return .35; };
+/* Was öffentlich über einzelne Bahnen zu finden ist, in eigenen Worten */
+const ABOUT = {A:'Ähnlich im Charakter wie Rechberg, mit viel Auf und Ab.',B:'Laut Spielern anspruchsvoller als A: Grüns mit Tücken, im Hangteil eng und schräg.',C:'Die längste Schleife. Gefragt sind Länge und Präzision.'};
+const GM = 'Golfmagazin 2017', RV = 'Spielerbewertungen', SLOPE = ['Der Hang lässt das Fairway kippen, und es ist stellenweise sehr schmal. Plane ein, dass der Ball zur Talseite rollt.',RV+' 2014'];
+const NOTES = {A1:[['Start direkt neben dem Clubhaus und eher harmlos. Gut zum Reinkommen.',GM]],A2:[['Der Ball muss über einen See, der bis ans Grün reicht. Nimm lieber einen Schläger mehr als einen zu wenig.',GM]],A4:[['Vom Herrenabschlag hast du einen weiten Blick ins Beutental.',GM]],
+ B3:[SLOPE],B4:[SLOPE],B5:[SLOPE,['Gilt als die extremste Bahn der Schleife.',RV+' 2022']],B6:[SLOPE,['Von Gelb brauchst du etwa 150 m Carry. Schaffst du das nicht sicher, ist ein kürzerer Abschlag die bessere Wahl.',RV+' 2022']],B7:[SLOPE],
+ C5:[['Das bekannteste Loch der Anlage: langes Par 4, der Abschlag muss zwischen Bäume und Hang passen.','German Golf Guide']],C8:[['Steil bergab. See und Bunker schützen das Grün, dahinter ist Aus. Zu lang ist hier teuer.',GM]]};
+const DIRS = ['N','NO','O','SO','S','SW','W','NW'], DIRL = ['Norden','Nordost','Osten','Südost','Süden','Südwest','Westen','Nordwest'];
+
+const EMBED = window.self !== window.top || /claude/.test(location.hostname);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rad = Math.PI/180, r0 = Math.round, clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+const num = v => parseFloat(String(v).replace(',','.'));
+
+/* ---------- Zustand ---------- */
+const KEY = 'hetzenhof-caddie-1';
+let S = {combo:'AB',tee:'g',i:0,players:[{name:'Ich',hcp:28}],sc:[{}],putts:{},inBag:null,lofts:{},own:{},i7:130,notes:{},started:0,flagH:2.13,pos:{},osm:null,layer:'esri',wind:null,tour:false,cal:{live:1,cam:1},stepLen:0.8,shots:{},hist:[]};
+try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) S = {...S,...o}; } catch {}
+if (!S.inBag) { const old = {d:200,w3:185,w5:172,h4:162,i5:150,i6:140,i7:130,i8:120,i9:110,pw:98,gw:84,sw:70,lw:55}; S.inBag = [...SETS.half];
+  if (S.bag) { S.inBag = CLUBS.map(c => c[0]).filter(k => S.bag[k]>0); if (S.bag.i7>0) S.i7 = S.bag.i7; for (const k in old) if (S.bag[k]>0 && S.bag[k]!==old[k] && k!=='i7') S.own[k] = S.bag[k]; delete S.bag; } }
+const has = c => S.inBag.includes(c[0]), loft = c => S.lofts[c[0]] ?? c[3], C7 = CLUBS.find(c => c[0]==='i7');
+const carry = c => c[0]==='i7' ? S.i7 : S.own[c[0]] ?? Math.round(S.i7*curve(loft(c))/curve(loft(C7))), deg = v => String(v).replace('.',',')+'°';
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+let gps = null, gpsOn = false, watch = null, plan = {}, target = null, meas = null, setMode = null, heading = null, pitch = null, view = 'map', shotStart = null, photo = {};
+const dlg = $('dlg'); let toastT; const toast = t => { $('toast').textContent = t; $('toast').style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => $('toast').style.display = 'none', 3200); };
+
+/* ---------- Geometrie ---------- */
+const dist = (a,b) => { const p=(b[1]-a[1])*rad, l=(b[0]-a[0])*rad, h=Math.sin(p/2)**2+Math.cos(a[1]*rad)*Math.cos(b[1]*rad)*Math.sin(l/2)**2; return 12742000*Math.asin(Math.sqrt(h)); };
+const bear = (a,b) => { const l=(b[0]-a[0])*rad, y=Math.sin(l)*Math.cos(b[1]*rad), x=Math.cos(a[1]*rad)*Math.sin(b[1]*rad)-Math.sin(a[1]*rad)*Math.cos(b[1]*rad)*Math.cos(l); return (Math.atan2(y,x)/rad+360)%360; };
+const dest = (a,m,br) => [a[0]+m*Math.sin(br*rad)/(111320*Math.cos(a[1]*rad)), a[1]+m*Math.cos(br*rad)/111320];
+const mean = ps => [ps.reduce((s,p)=>s+p[0],0)/ps.length, ps.reduce((s,p)=>s+p[1],0)/ps.length];
+
+/* ---------- Loch und Lage ---------- */
+const order = () => [...S.combo].flatMap((L,k) => COURSE.loops[L].par.map((par,n) => ({L,n,key:L+(n+1),par,si:S.combo.length>1 ? COURSE.loops[L].si[n]+k : (COURSE.loops[L].si[n]+1)/2,len:COURSE.loops[L].len[S.tee][n]})));
+const hole = () => order()[S.i] || order()[0];
+const spot = (h = hole()) => {
+  const o = (S.osm && S.osm.holes[h.key]) || {}, m = S.pos[h.key] || {};
+  let g = m.g || o.g, t = m.t || o.t, poly = m.g ? null : o.poly, demo = false;
+  if (!g && EMBED) { demo = true; const br = (h.n*67+h.L.charCodeAt(0)*40)%360; g = [COURSE.lon,COURSE.lat]; t = dest(g,h.len,br+180); poly = [...Array(25)].map((_,k) => dest(g,11+3*Math.cos((k*15)*2*rad),k*15)); }
+  return {g,t,poly,line:o.line,demo};
+};
+const player = () => {
+  if (gpsOn && gps) return gps.p;
+  const h = hole(), s = spot(h); if (plan[h.key]) return plan[h.key];
+  if (s.demo) return dest(s.g, Math.min(h.len,146), bear(s.g,s.t));
+  return s.t || (s.g ? dest(s.g,h.len,180) : null);
+};
+const dens = poly => poly.flatMap((p,k) => { const q = poly[(k+1)%poly.length]; return [0,.25,.5,.75].map(f => [p[0]+(q[0]-p[0])*f, p[1]+(q[1]-p[1])*f]); });
+const ranges = () => { const p = player(), s = spot(); if (!p||!s.g) return null; const r = {mid:dist(p,s.g)}; if (s.poly) { const d = dens(s.poly).map(q => dist(p,q)); r.front = Math.min(...d); r.back = Math.max(...d); } return r; };
+
+/* ---------- Geländehöhe (Terrarium-Kacheln) ---------- */
+const DEMURL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', demT = {};
+const elev = p => {
+  if (EMBED || !p) return null;
+  const z=14, n=2**z, X=(p[0]+180)/360*n, Y=(1-Math.asinh(Math.tan(p[1]*rad))/Math.PI)/2*n, x=Math.floor(X), y=Math.floor(Y), k=x+'/'+y;
+  if (!(k in demT)) { demT[k]=null; const im = new Image(); im.crossOrigin='anonymous'; im.onload=()=>{ const c=document.createElement('canvas'); c.width=c.height=256; const g=c.getContext('2d'); g.drawImage(im,0,0); try { demT[k]=g.getImageData(0,0,256,256).data; draw(); } catch {} }; im.src=DEMURL.replace('{z}',z).replace('{x}',x).replace('{y}',y); }
+  const d = demT[k]; if (!d) return null;
+  const fx=clamp((X-x)*256-.5,0,254.99), fy=clamp((Y-y)*256-.5,0,254.99), ix=Math.floor(fx), iy=Math.floor(fy), v=(a,b)=>{const j=(b*256+a)*4; return d[j]*256+d[j+1]+d[j+2]/256-32768;}, u=fx-ix, w=fy-iy;
+  return (v(ix,iy)*(1-u)+v(ix+1,iy)*u)*(1-w)+(v(ix,iy+1)*(1-u)+v(ix+1,iy+1)*u)*w;
+};
+
+/* ---------- Berechnung "spielt wie" ---------- */
+const aim = () => {
+  const p = player(), s = spot(), h = hole();
+  if (meas && (meas.key !== h.key || Date.now()-meas.t > 9e5 || (p && meas.p && dist(p,meas.p) > 12))) meas = null;
+  const to = target || s.g, br = p && to ? bear(p,to) : 0;
+  let dh = null; if (p && to) { const a = elev(p), b = elev(to); if (a!=null && b!=null) dh = b-a; }
+  if (target && p) return {d:dist(p,target),br,dh,src:'zum Ziel'};
+  if (meas) return {d:meas.d,br,dh:meas.dh ?? dh,src:'per Foto',s:meas.s};
+  if (!p || !s.g) return null;
+  return {d:dist(p,s.g),br,dh,src:s.demo ? 'Demo-Bahn' : gpsOn&&gps ? 'per GPS' : 'ab Marker'};
+};
+const calc = () => {
+  const a = aim(); if (!a) return null;
+  const w = S.wind, r = {...a,wind:0,temp:0,h:0,side:0};
+  if (!S.tour) {
+    if (w && w.s != null) { const k = (w.d-a.br)*rad, head = w.s*Math.cos(k)*.621, cross = w.s*Math.sin(k)*.621; r.head = w.s*Math.cos(k); r.wind = a.d*head*(head>0?.01:.005); r.side = a.d*cross*.0065; }
+    if (w && w.t != null) r.temp = a.d*(20-w.t)*.0018;
+    if (a.dh != null) r.h = a.dh;
+  }
+  r.eff = Math.max(1,a.d+r.wind+r.temp+r.h);
+  const bag = CLUBS.filter(has).sort((x,y) => carry(y)-carry(x));
+  if (!S.tour && bag.length) { r.club = bag.reduce((x,y) => Math.abs(carry(y)-r.eff) < Math.abs(carry(x)-r.eff) ? y : x); r.gap = carry(r.club)-r.eff; r.max = r.club===bag[0]; r.min = r.club===bag.at(-1); }
+  return r;
+};
+const clubNote = r => { const g = r0(Math.abs(r.gap)); if (g < 3) return 'Voller Schlag, passt genau'; if (r.gap < 0) return r.max && g>9 ? `Es bleiben etwa ${g} m` : `${g} m zu kurz, etwas mehr Schwung`; return r.min && g>9 ? `Teilschwung, etwa ${r0(r.eff/carry(r.club)*100)} %` : `${g} m zu lang, kürzer greifen`; };
+
+/* ---------- Schlägergrafik ---------- */
+const clubSvg = c => {
+  if (CLUB_ART[c[0]]) return `<img src="${CLUB_ART[c[0]]}" alt="">`;
+  const id = 'g'+c[0]+Math.random().toString(36).slice(2,6), defs = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f8f6"/><stop offset=".55" stop-color="#b4c3bd"/><stop offset="1" stop-color="#7c8f87"/></linearGradient></defs>`;
+  const shaft = `<path d="M76 66L95 0" stroke="#71837b" stroke-width="3.4"/><path d="M75 70L81 47" stroke="#93a59d" stroke-width="7.5"/>`;
+  if (c[2]==='i') { const h = 22+(loft(c)-26)*.62, t = 84-h; let gr=''; for (let y=78; y>t+12; y-=4.6) gr += `<path d="M${30-(78-y)*.1} ${y}L${64} ${y}"/>`;
+    return `<svg viewBox="0 0 100 100" aria-hidden="true">${defs}${shaft}<path d="M79 68Q80 84 70 88Q44 94 20 87Q9 82 10 ${t+9}Q12 ${t-3} 24 ${t}L66 ${Math.max(66,t+12)}Q74 69 79 68Z" fill="url(#${id})" stroke="#5c6f67"/><path d="M70 88Q44 94 20 87Q14 84 12 79Q40 87 74 84Z" fill="#5c6f67" opacity=".55"/><g stroke="#5c6f67" stroke-width="1.3">${gr}</g></svg>`; }
+  const big = c[2]==='w' ? (c[0]==='d'?1:.82) : .7, x=78-68*big, y=90-44*big;
+  return `<svg viewBox="0 0 100 100" aria-hidden="true">${shaft}<path d="M80 69Q81 88 62 90H${x+14}Q${x} 88 ${x} ${y+24*big}Q${x+4} ${y} ${x+34*big} ${y}Q68 ${y+4} 80 69Z" fill="#386b59" stroke="#a9c8b8"/><path d="M${x+6} ${y+26*big}Q${x+10} ${y+9*big} ${x+32*big} ${y+7*big}" stroke="#86a99a" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M${x+14} 90H62Q74 89 78 81Q50 84 ${x+3} 79Q${x+5} 88 ${x+14} 90Z" fill="#ff4b26"/></svg>`;
+};
+const rose = (ref, br, big) => {
+  const w = S.wind, t = big ? ['N','O','S','W'].map((d,k) => { const a=(k*90-ref)*rad; return `<text x="${50+39*Math.sin(a)}" y="${50-39*Math.cos(a)+4.5}" font-size="13">${d}</text>`; }).join('') : (() => { const a=-ref*rad; return `<text x="${50+39*Math.sin(a)}" y="${50-39*Math.cos(a)+5}" font-size="15">N</text>`; })();
+  const arrow = w && w.s != null ? `<g transform="rotate(${w.d-ref} 50 50)"><path d="M50 ${big?20:14}L61 ${big?6:0}L50 5L39 ${big?6:0}Z" transform="translate(0 ${big?9:8})" fill="#ff4b26"/><path d="M50 78v8" stroke="#ff4b26" stroke-width="4"/></g>` : '';
+  const flag = big && br != null ? `<g transform="rotate(${br-ref} 50 50)"><path d="M50 2v13" stroke="#f1d58a" stroke-width="4" stroke-linecap="round"/></g>` : '';
+  return `<svg viewBox="0 0 100 100" font-family="BC,sans-serif" font-weight="700" text-anchor="middle" fill="#f2f7f1" aria-hidden="true">${big?'<circle cx="50" cy="50" r="50" fill="#0f3328"/>':''}<circle cx="50" cy="50" r="47" fill="none" stroke="#2f6351" stroke-width="2"/>${t}${flag}${arrow}<text x="50" y="${57}" font-size="30">${w && w.s!=null ? r0(w.s) : '–'}</text><text x="50" y="69" font-size="12" fill="#a9c8b8">km/h</text></svg>`;
+};
+
+/* ---------- Karte ---------- */
+let map, mapReady = false, mk = {}, d3 = false, tilesOk = false, lastFit = '';
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const LGL = 'https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=IMAGES_DOP_20_RGB&STYLES=&SRS=EPSG:3857&FORMAT=image/jpeg&WIDTH=512&HEIGHT=512&BBOX={bbox-epsg-3857}';
+const mkEl = (cls,html='') => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html; return e; };
+const initMap = () => {
+  if (!window.maplibregl) return;
+  const src = {geo:{type:'geojson',attribution:EMBED?'':'Platzdaten © OpenStreetMap',data:{type:'FeatureCollection',features:[]}}}, lay = [{id:'bg',type:'background',paint:{'background-color':'#2d6b47'}}];
+  if (!EMBED) {
+    src.esri = {type:'raster',tiles:[ESRI],tileSize:256,maxzoom:19,attribution:'Luftbild © Esri, Maxar'};
+    src.lgl = {type:'raster',tiles:[LGL],tileSize:512,minzoom:12,maxzoom:20,attribution:'Luftbild © LGL, www.lgl-bw.de, dl-de/by-2-0'};
+    src.dem = {type:'raster-dem',tiles:[DEMURL],tileSize:256,maxzoom:14,encoding:'terrarium',attribution:'Gelände: Mapzen/AWS, OSM-Daten © OpenStreetMap'};
+    lay.push({id:'esri',type:'raster',source:'esri',layout:{visibility:S.layer==='esri'?'visible':'none'}},{id:'lgl',type:'raster',source:'lgl',layout:{visibility:S.layer==='lgl'?'visible':'none'}});
+  }
+  const K = k => ['==',['get','k'],k], op = EMBED ? 1 : .3;
+  lay.push({id:'fw',type:'fill',source:'geo',filter:K('fw'),paint:{'fill-color':'#57a867','fill-opacity':EMBED?1:.12}},
+   {id:'wa',type:'fill',source:'geo',filter:K('wa'),paint:{'fill-color':'#2c84c9','fill-opacity':.4}},
+   {id:'bu',type:'fill',source:'geo',filter:K('bu'),paint:{'fill-color':'#f1d58a','fill-opacity':.55}},
+   {id:'gr',type:'fill',source:'geo',filter:K('gr'),paint:{'fill-color':'#9be08a','fill-opacity':op}},
+   {id:'grl',type:'line',source:'geo',filter:K('gr'),paint:{'line-color':'#d9ffcf','line-width':2}},
+   {id:'ri',type:'line',source:'geo',filter:K('ri'),paint:{'line-color':'#fff','line-width':1.6,'line-opacity':.65,'line-dasharray':[3,3]}},
+   {id:'li',type:'line',source:'geo',filter:K('li'),layout:{'line-cap':'round'},paint:{'line-color':'#fff','line-width':3.5}});
+  try { map = new maplibregl.Map({container:'map',style:{version:8,sources:src,layers:lay},center:[COURSE.lon,COURSE.lat],zoom:15,maxZoom:20.5,maxPitch:75,attributionControl:{compact:true}}); }
+  catch { $('map').textContent = ''; return; }
+  mk.p = new maplibregl.Marker({element:mkEl('mk'),draggable:true}); mk.g = new maplibregl.Marker({element:mkEl('mk flag','<svg viewBox="0 0 30 44" width="30" height="44"><path d="M8 43V3" stroke="#fff" stroke-width="3"/><path d="M9 3l19 8-19 8z" fill="#ff4b26"/></svg>'),anchor:'bottom-left',offset:[-8,0]});
+  mk.t = new maplibregl.Marker({element:mkEl('mk tgt'),draggable:true}); mk.l1 = new maplibregl.Marker({element:mkEl('lbl')}); mk.l2 = new maplibregl.Marker({element:mkEl('lbl')}); mk.ri = [0,1,2,3].map(() => new maplibregl.Marker({element:mkEl('lbl')}));
+  mk.p.on('drag', () => { if (!gpsOn) { const l = mk.p.getLngLat(); plan[hole().key] = [l.lng,l.lat]; draw(); } });
+  mk.t.on('drag', () => { const l = mk.t.getLngLat(); target = [l.lng,l.lat]; draw(); });
+  map.on('load', () => { mapReady = true; draw(); fit(true); });
+  map.on('data', e => { if (!tilesOk && e.tile && (e.sourceId==='esri'||e.sourceId==='lgl')) { tilesOk = true; draw(); } });
+  let errN = 0; map.on('error', e => { if (S.layer==='lgl' && e.sourceId==='lgl' && ++errN===6) { toast('LGL-Luftbild lädt nicht, ich nehme Esri'); setLayer('esri'); } });
+  map.on('click', e => { const p = [e.lngLat.lng,e.lngLat.lat], h = hole();
+    if (setMode) { S.pos[h.key] = {...S.pos[h.key],[setMode]:p}; toast(setMode==='g'?`Grün für ${h.key} gespeichert`:`Abschlag für ${h.key} gespeichert`); setMode = null; save(); draw(); fit(true); return; }
+    if (!spot().g) return; target = target && map.project(target).dist(e.point) < 34 ? null : p; draw(); });
+};
+const setLayer = l => { S.layer = l; save(); if (mapReady && !EMBED) for (const k of ['esri','lgl']) map.setLayoutProperty(k,'visibility',k===l?'visible':'none'); };
+const fit = force => {
+  if (!mapReady || view!=='map') return; const p = player(), s = spot(), k = hole().key+S.tee+(gpsOn?'g':'p'); if (!force && k===lastFit) return; lastFit = k;
+  if (!s.g || !p || dist(p,s.g) > 1500) { map.easeTo({center:s.g||[COURSE.lon,COURSE.lat],zoom:s.g?17:15,bearing:0,pitch:d3?60:0,duration:500}); return; }
+  const b = new maplibregl.LngLatBounds(p,p).extend(s.g), top = 150+(parseFloat(getComputedStyle(document.body).getPropertyValue('--st'))||0);
+  map.fitBounds(b,{bearing:bear(p,s.g),pitch:d3?58:0,padding:{top:d3?190:top,bottom:150,left:20,right:20},maxZoom:19,duration:600});
+};
+const geoDraw = () => {
+  if (!mapReady) return; const f = [], poly = (k,c) => f.push({type:'Feature',properties:{k},geometry:{type:'Polygon',coordinates:[[...c,c[0]]]}}), line = (k,c) => f.push({type:'Feature',properties:{k},geometry:{type:'LineString',coordinates:c}});
+  const s = spot(), p = player(), put = (m,c,txt) => { if (!c) { m.remove(); return; } m.setLngLat(c).addTo(map); if (txt!=null) m.getElement().textContent = txt; };
+  if (s.demo) { const br = bear(s.t,s.g), D = dist(s.t,s.g), q = []; for (let k=0;k<=12;k++) q.push(dest(dest(s.t,D*k/12,br),16+5*Math.sin(k),br-90)); for (let k=12;k>=0;k--) q.push(dest(dest(s.t,D*k/12,br),16+4*Math.cos(k*1.3),br+90)); poly('fw',q); poly('bu',[...Array(14)].map((_,k) => dest(dest(dest(s.g,24,br+180),13,br+90),6+(k%3),k*360/14))); }
+  if (S.osm) for (const k of ['fw','wa','bu']) for (const c of S.osm[k]) poly(k,c);
+  if (S.osm) for (const c of S.osm.gr) poly('gr',c); if (s.demo) poly('gr',s.poly);
+  let ringL = []; if (s.g && p) { const D = dist(p,s.g), back = bear(s.g,p); for (const R of [50,100,150,200]) if (R < D-12 && !target) { line('ri',[...Array(17)].map((_,k) => dest(s.g,R,back-24+k*3))); ringL.push([dest(s.g,R,back-26),R]); } line('li',target ? [p,target,s.g] : [p,s.g]); }
+  map.getSource('geo').setData({type:'FeatureCollection',features:f});
+  mk.ri.forEach((m,k) => put(m,ringL[k]&&ringL[k][0],ringL[k]&&ringL[k][1]));
+  put(mk.p,p); mk.p.setDraggable(!gpsOn); put(mk.g,s.g); put(mk.t,target);
+  if (target && p && s.g) { put(mk.l1,[(p[0]+target[0])/2,(p[1]+target[1])/2],r0(dist(p,target))+' m'); put(mk.l2,[(s.g[0]+target[0])/2,(s.g[1]+target[1])/2],r0(dist(s.g,target))+' m'); } else { put(mk.l1); put(mk.l2); }
+};
+
+/* ---------- OSM-Platzdaten ---------- */
+const loadOsm = async force => {
+  if (EMBED || (S.osm && !force && Date.now()-S.osm.t < 30*864e5)) return;
+  const q = `[out:json][timeout:25];(way[golf](48.768,9.662,48.795,9.715);way[natural=water](48.768,9.662,48.795,9.715););out geom;`;
+  let j; for (const u of ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter']) { try { const r = await fetch(u+'?data='+encodeURIComponent(q)); if (r.ok) { j = await r.json(); break; } } catch {} }
+  if (!j) { if (force) toast('Platzdaten gerade nicht erreichbar'); return; }
+  S.osm = parseOsm(j.elements||[]); save(); draw(); fit(true); if (force) toast(`${Object.keys(S.osm.holes).length} von 27 Bahnen gefunden`);
+};
+const parseOsm = els => {
+  const o = {t:Date.now(),fw:[],wa:[],bu:[],gr:[],holes:{}}, lines = [];
+  for (const e of els) { if (!e.geometry) continue; const g = e.geometry.map(p => [p.lon,p.lat]), t = e.tags||{}, shut = g.length>3 && g[0][0]===g.at(-1)[0] && g[0][1]===g.at(-1)[1], k = t.golf;
+    if (k==='hole' && g.length>1) { let L=0; for (let i=1;i<g.length;i++) L += dist(g[i-1],g[i]); lines.push({g,L,ref:parseInt(t.ref),par:+t.par||0,name:[t.ref,t.name,t['golf:course:name'],t['golf:course'],t.description].join(' ')}); }
+    else if (shut) { const c = g.slice(0,-1); if (k==='green') o.gr.push(c); else if (k==='bunker') o.bu.push(c); else if (k==='fairway') o.fw.push(c); else if (/water/.test(k||'') || t.natural==='water') o.wa.push(c); } }
+  const near = p => { let b=null,m=45; for (const c of o.gr) { const d = dist(p,mean(c)); if (d<m) { m=d; b=c; } } return [b,m]; };
+  const cost = (l,L,n) => { const c = COURSE.loops[L], nm = l.name.toLowerCase(); if (c.name && nm.includes(c.name.toLowerCase())) return 0; const others = Object.values(COURSE.loops).some(x => nm.includes(x.name.toLowerCase())); let v = Math.min(Math.abs(l.L-c.len.w[n]),Math.abs(l.L-c.len.g[n])) + (l.par && l.par!==c.par[n] ? 90 : 0) + (others?400:0);
+    if (new RegExp('\\b'+L+'\\s*-?\\d?\\b').test(l.name)) v -= 60; if (l.ref>9) v += L==='B'?-30:60; const w = mean(l.g)[0] < 9.685; v += (w===(L==='C')) ? 0 : 35; return v; };
+  for (let n=0;n<9;n++) { const cand = lines.filter(l => l.ref && (l.ref-1)%9===n), pairs = []; for (const l of cand) for (const L of 'ABC') pairs.push([cost(l,L,n),l,L]); pairs.sort((a,b) => a[0]-b[0]); const uL={}, ul=new Set();
+    for (const [c,l,L] of pairs) { if (c>150||uL[L]||ul.has(l)) continue; uL[L]=1; ul.add(l); let g = l.g, [a,da] = near(g.at(-1)), [b,db] = near(g[0]); if (!a && b || (a&&b&&db+15<da)) { g = [...g].reverse(); a = b; } o.holes[L+(n+1)] = {t:g[0],g:a?mean(a):g.at(-1),poly:a,line:g}; } }
+  return o;
+};
+const hazards = () => {
+  const p = player(), s = spot(); if (!p||!s.g||!S.osm) return []; const br = bear(p,target||s.g), D = dist(p,s.g), out = [];
+  for (const [k,t] of [['bu','Bunker'],['wa','Wasser']]) for (const c of S.osm[k]) { const a = dens(c).map(q => { const d = dist(p,q), w = (bear(p,q)-br)*rad; return [d*Math.cos(w),d*Math.sin(w),d]; }).filter(v => v[0]>5 && Math.abs(v[1])<32 && v[0]<D+30); if (a.length) { const x = mean(a.map(v=>[v[1],0]))[0]; out.push({t,f:Math.min(...a.map(v=>v[2])),b:Math.max(...a.map(v=>v[2])),s:x>7?'rechts':x<-7?'links':'in der Linie'}); } }
+  return out.sort((a,b) => a.f-b.f);
+};
+
+/* ---------- Anzeige ---------- */
+const draw = () => {
+  const h = hole(), R = ranges(), r = calc(), s = spot();
+  $('holeBtn').innerHTML = `<b>${h.key}</b><span>Par ${h.par} · HCP ${h.si}<br>${h.len} m ab ${TEES[S.tee]}</span>`;
+  const far = R && R.mid > 1500;
+  $('plate').innerHTML = meas ? `<small>Fahne per Foto</small><span class="n big">${r0(meas.d)}</span><small>± ${r0(meas.s)} m · GPS Mitte ${R&&!far?r0(R.mid):'–'}</small>` : `<small>Grünmitte${s.demo?' (Demo)':''}</small><span class="n big">${!R?'–':far?(R.mid/1000).toFixed(R.mid>99500?0:1):r0(R.mid)}</span>${far?'<small>km bis zum Grün</small>':`<div class="fb n"><span><small>Anfang</small>${R&&R.front?r0(R.front):'–'}</span><span><small>Ende</small>${R&&R.back?r0(R.back):'–'}</span></div>`}${gpsOn&&gps?`<small>GPS ± ${r0(gps.a)} m</small>`:''}`;
+  $('wind').innerHTML = rose(r ? r.br : 0); $('gpsBtn').setAttribute('aria-pressed',gpsOn); $('dBtn').setAttribute('aria-pressed',d3); $('dBtn').style.display = EMBED?'none':''; $('hazBtn').style.display = EMBED?'none':'';
+  const m = $('msg'); m.classList.toggle('on',!!setMode || (!s.g && !EMBED));
+  m.innerHTML = setMode ? `Tippe auf die Karte: ${setMode==='g'?'Mitte vom Grün':'Abschlag'} ${h.key}.<div class="row"><button class="btn lt" data-a="cancel">Abbrechen</button></div>` : `Die Lage von Bahn ${h.key} fehlt noch. Markiere das Grün einmal, dann bleibt es gespeichert.<div class="row"><button class="btn" data-a="setg">Grün markieren</button><button class="btn lt" data-a="here">Ich stehe drauf</button></div>`;
+  const rec = $('rec'); rec.style.display = m.classList.contains('on') ? 'none' : '';
+  if (!r || far) rec.innerHTML = `<span></span><span><b>${far?'Noch nicht am Platz':'Keine Entfernung'}</b><small>${far?'GPS aus: dann planst du ab dem Abschlag':'Grün markieren oder Fahne messen'}</small></span>`;
+  else if (S.tour) rec.innerHTML = `<span class="club" style="height:70px">${clubSvg(C7)}</span><span><b>Turniermodus</b><small>Nur reine Entfernung, ${r.src}</small></span><span class="n">${r0(r.d)}<small>Meter</small></span>`;
+  else rec.innerHTML = r.club ? `<span class="club" style="height:70px">${clubSvg(r.club)}</span><span><b>${r.club[1]}</b><small>${deg(loft(r.club))} · ${clubNote(r)}</small></span><span class="n">${r0(r.eff)}<small>spielt wie</small></span>` : `<span></span><span><b>Bag ist leer</b><small>Schläger auswählen</small></span>`;
+  geoDraw(); if (dlg.open && $('prof')) { const H = order().find(x => x.key===dlg.dataset.info); if (H) $('prof').innerHTML = profile(H); } if (view==='club') drawClub(r && !far ? r : null);
+};
+const sgn = v => (v>=0?'+':'−')+Math.abs(r0(v))+' m';
+const drawClub = r => {
+  $('hero').innerHTML = r && r.club ? `<div class="club">${clubSvg(r.club)}</div><h2>${r.club[1]}</h2><p class="sub">${clubNote(r)}${Math.abs(r.side)>=2?`. Ziel etwa ${r0(Math.abs(r.side))} m weiter ${r.side>0?'rechts':'links'}`:''}.</p>` : `<h2>${S.tour&&r?r0(r.d)+' m':'Schläger'}</h2><p class="sub">${S.tour?'Turniermodus: keine Empfehlung':'Miss die Fahne oder schalte GPS ein, dann kommt hier die Empfehlung.'}</p>`;
+  const w = S.wind;
+  $('calc').innerHTML = !r ? '<p class="mute">Noch keine Entfernung.</p>' : `<div><span>Entfernung ${r.src}</span><b>${r0(r.d)} m</b></div>` + (S.tour ? '' : `<div><span>${r.h>=0?'Bergauf':'Bergab'}${r.dh==null?' (Höhe unbekannt)':''}</span><b>${sgn(r.h)}</b></div><div><span>${r.head==null?'Wind (kein Wert)':r.head>1?'Gegenwind '+r0(r.head)+' km/h':r.head<-1?'Rückenwind '+r0(-r.head)+' km/h':'Wind von der Seite'}</span><b>${sgn(r.wind)}</b></div><div><span>Temperatur${w&&w.t!=null?' '+r0(w.t)+' °C':''}</span><b>${sgn(r.temp)}</b></div><div><span>Spielt wie</span><b>${r0(r.eff)} m</b></div>`);
+  compDraw(r);
+};
+const compDraw = r => { $('comp').innerHTML = rose(heading ?? (r ? r.br : 0), r ? r.br : null, true);
+  const w = S.wind; $('windTxt').innerHTML = (w && w.s!=null ? `<b>${r0(w.s)} km/h aus ${DIRL[r0(w.d/45)%8]}</b>${w.g?`, Böen bis ${r0(w.g)}`:''}.<br><span class="mute">${w.src==='demo'?'Beispielwert, hier ohne Wetterabruf':w.src==='hand'?'Von dir eingetragen':'Open-Meteo, Stand '+new Date(w.at).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}. ${heading==null?'Oben ist die Spielrichtung.':'Oben ist deine Blickrichtung, der gelbe Strich zeigt zum Ziel.'}</span>` : 'Kein Windwert. Trag ihn unten ein oder lade das Wetter.'); };
+const buildClub = () => {
+  $('wD').innerHTML = DIRL.map((d,k) => `<option value="${k*45}">${d}</option>`).join('');
+  $('bag').innerHTML = bagRows();
+  if (S.wind && S.wind.s!=null) { $('wS').value = r0(S.wind.s); $('wD').value = (r0(S.wind.d/45)%8)*45; } $('tour').checked = S.tour; shotDraw();
+};
+const shotDraw = () => { const c = calc();
+  $('shotTxt').textContent = !(gpsOn&&gps) ? 'Mit GPS misst du, wie weit du wirklich schlägst. So wird die Empfehlung besser.' : shotStart ? `Geh zum Ball. Bisher ${r0(dist(shotStart,gps.p))} m.` : 'Stell dich an den Ball und starte vor dem Schlag.';
+  $('shotRow').innerHTML = !(gpsOn&&gps) ? '<button class="btn lt" data-a="gps">GPS einschalten</button>' : shotStart ? `<select id="shotClub" style="flex:1 1 140px">${CLUBS.filter(has).map(k => `<option value="${k[0]}"${c&&c.club&&c.club[0]===k[0]?' selected':''}>${k[1]}</option>`).join('')}</select><button class="btn red" data-a="shotEnd">Ball erreicht</button><button class="btn lt" data-a="shotX">Verwerfen</button>` : '<button class="btn red" data-a="shot">Hier schlage ich</button>'; };
+
+/* ---------- Score ---------- */
+const strokes = (h,si,n) => h>=0 ? Math.floor(h/n)+(si<=h%n?1:0) : (si>n+h?-1:0);
+const stats = pi => { const o = order(), n = o.length, p = S.players[pi], t = {s:0,par:0,pts:0,n:0}; o.forEach(h => { const v = S.sc[pi]?.[h.key]; if (v) { t.s+=v; t.par+=h.par; t.n++; t.pts += Math.max(0,h.par+strokes(p.hcp,h.si,n)-v+2); } }); return t; };
+const rel = v => v===0?'Par':(v>0?'+':'−')+Math.abs(v);
+const drawScore = () => {
+  const o = order(), h = hole(), N = o.length, ps = S.players, cls = d => d<=-2?'e':d===-1?'b':d===1?'o':d>1?'d':'';
+  const row = (x,k) => `<tr class="${k===S.i?'cur':''}" data-i="${k}"><td><b>${x.key}</b></td><td>${x.par}</td><td>${x.si}</td><td>${x.len}</td>${ps.map((p,i) => { const v = S.sc[i]?.[x.key]; return `<td>${v?`<i class="${cls(v-x.par)}">${v}</i>`:'·'}</td>`; }).join('')}</tr>`;
+  const sum = (l,a) => `<tr class="sum"><td>${l}</td><td>${a.reduce((s,x)=>s+x.par,0)}</td><td></td><td>${a.reduce((s,x)=>s+x.len,0)}</td>${ps.map((p,i) => `<td>${a.reduce((s,x)=>s+(S.sc[i]?.[x.key]||0),0)||'–'}</td>`).join('')}</tr>`;
+  $('score').innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><button class="btn lt" data-a="prev" aria-label="Vorheriges Loch">‹</button><div style="text-align:center"><h2>Loch ${h.key}</h2><p class="mute">Par ${h.par} · HCP ${h.si} · ${h.len} m</p></div><button class="btn lt" data-a="next" aria-label="Nächstes Loch">›</button></div>
+  <div style="margin:10px 0 18px">${ps.map((p,i) => { const v = S.sc[i]?.[h.key], st = strokes(p.hcp,h.si,N); return `<div class="pl"><span><b>${esc(p.name)}</b><span class="mute">${st?`${st} Vorgabeschlag${st>1?'schläge':''}`.replace('Vorgabeschlagschläge','Vorgabeschläge'):'keine Vorgabe'}${v?` · ${rel(v-h.par)} · ${Math.max(0,h.par+st-v+2)} Pkt.`:''}</span></span><span class="step"><button data-s="${i},-1" aria-label="Weniger">−</button><b>${v||'–'}</b><button data-s="${i},1" aria-label="Mehr">+</button></span></div>`; }).join('')}
+  <div class="pl"><span>Putts ${esc(ps[0].name)}</span><span class="step"><button data-s="p,-1" aria-label="Weniger Putts">−</button><b>${S.putts[h.key]??'–'}</b><button data-s="p,1" aria-label="Mehr Putts">+</button></span></div></div>
+  <div class="tot">${ps.map((p,i) => { const t = stats(i); return `<div><small>${esc(p.name)} · ${t.n} gespielt</small><span class="n">${t.n?rel(t.s-t.par):'–'}</span><small>${t.s} Schläge · ${t.pts} Punkte netto${i===0&&Object.keys(S.putts).length?` · ${o.reduce((s,x)=>s+(S.putts[x.key]||0),0)} Putts`:''}</small></div>`; }).join('')}</div>
+  <section style="border:0"><table class="sc"><thead><tr><th>Loch</th><th>Par</th><th>HCP</th><th>m</th>${ps.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${o.slice(0,9).map(row).join('')}${sum('Σ '+S.combo[0],o.slice(0,9))}${N>9 ? o.slice(9).map((x,k)=>row(x,k+9)).join('')+sum('Σ '+S.combo[1],o.slice(9))+sum('Total',o) : ''}</tbody></table></section>
+  <section><h3>Spieler</h3>${ps.map((p,i) => `<div class="row" style="flex-wrap:nowrap"><label class="f" style="flex:2">Name<input id="pn${i}" data-p="${i}" data-k="name" maxlength="14" value="${esc(p.name)}"></label><label class="f" style="flex:1">Spielvorgabe<input id="ph${i}" data-p="${i}" data-k="hcp" type="number" inputmode="numeric" value="${p.hcp}"></label>${i?`<button class="btn lt" data-rm="${i}" aria-label="Spieler entfernen" style="align-self:end">✕</button>`:''}</div>`).join('')}${ps.length<4?'<button class="btn lt" data-a="addp">Spieler hinzufügen</button>':''}<p class="mute">Die Spielvorgabe hängt von Abschlag und Schleife ab. Du findest sie im Clubhaus oder in deiner Golf-App.</p></section>
+  <section><h3>Runde</h3><div class="chips">${['AB','BC','CA','A','B','C'].map(c => `<button data-combo="${c}" aria-pressed="${c===S.combo}">${[...c].join(' + ')}</button>`).join('')}</div><div class="chips">${Object.entries(TEES).map(([k,v]) => `<button data-tee="${k}" aria-pressed="${k===S.tee}">${v}</button>`).join('')}</div><div class="row"><button class="btn red" data-a="end">Runde abschließen</button><button class="btn lt" data-a="copy">Als Text kopieren</button></div></section>
+  ${S.hist.length?`<section><h3>Frühere Runden</h3>${S.hist.map((r,k) => `<div class="hz"><span>${esc(r.date)} · ${esc([...r.combo].join(' + '))}<br><span class="mute">${esc(r.txt)}</span></span><b>${esc(r.s)}</b><button class="mute" data-del="${k}" style="min-height:44px">Löschen</button></div>`).join('')}</section>`:''}`;
+};
+const archive = () => { const t = stats(0); if (t.n) S.hist.unshift({date:new Date().toLocaleDateString('de-DE'),combo:S.combo,s:String(t.s),txt:S.players.map((p,i) => { const q = stats(i); return `${p.name}: ${q.s} (${rel(q.s-q.par)}), ${q.pts} Pkt.`; }).join(' · ')}); S.sc = S.players.map(() => ({})); S.putts = {}; };
+const go = d => { const n = order().length; S.i = (S.i+d+n)%n; target = null; meas = null; photo = {}; setMode = null; save(); draw(); fit(); if (view==='score') drawScore(); };
+$('score').addEventListener('click', e => { const b = e.target.closest('button,tr[data-i]'); if (!b) return; const d = b.dataset, h = hole();
+  if (d.s) { const [i,v] = d.s.split(','), st = +v; if (i==='p') S.putts[h.key] = clamp((S.putts[h.key]??(st>0?1:3))+st,0,9); else { const m = S.sc[i] ||= {}; if (!m[h.key]) m[h.key] = h.par; else { m[h.key]+=st; if (m[h.key]<1) delete m[h.key]; } } }
+  else if (d.i!=null) { go(+d.i-S.i); $('v-score').scrollTop = 0; return; } else if (d.a==='prev') return go(-1); else if (d.a==='next') return go(1);
+  else if (d.a==='addp') { S.players.push({name:'Spieler '+(S.players.length+1),hcp:36}); S.sc.push({}); } else if (d.rm) { S.players.splice(+d.rm,1); S.sc.splice(+d.rm,1); }
+  else if (d.combo) { S.combo = d.combo; S.i = 0; lastFit=''; } else if (d.tee) { S.tee = d.tee; plan = {}; }
+  else if (d.del) S.hist.splice(+d.del,1);
+  else if (d.a==='copy') { const o = order(), t = `Hetzenhof ${[...S.combo].join('+')}, ${new Date().toLocaleDateString('de-DE')}\n`+S.players.map((p,i) => { const t = stats(i); return `${p.name}: ${t.s} Schläge (${rel(t.s-t.par)}), ${t.pts} Punkte netto\n${o.map(x => x.key+':'+(S.sc[i]?.[x.key]||'-')).join(' ')}`; }).join('\n'); navigator.clipboard?.writeText(t).then(() => toast('Kopiert'),() => toast('Kopieren nicht möglich')); return; }
+  else if (d.a==='end') { const t = stats(0); if (!t.n) return toast('Noch keine Schläge eingetragen'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Wirklich? Nochmal tippen'; return; } archive(); save(); openStart(1); toast('Runde gespeichert'); }
+  else return; save(); drawScore(); draw(); fit(); });
+$('score').addEventListener('change', e => { const d = e.target.dataset; if (!d.p) return; S.players[d.p][d.k] = d.k==='hcp' ? clamp(parseInt(e.target.value)||0,-10,72) : (e.target.value.trim()||'Spieler'); save(); drawScore(); });
+
+/* ---------- Sensoren und Wetter ---------- */
+const setGps = on => {
+  if (!on) { gpsOn = false; gps = null; if (watch!=null) navigator.geolocation.clearWatch(watch); watch = null; draw(); fit(true); if (view==='club') shotDraw(); return; }
+  if (EMBED || !navigator.geolocation) return toast(EMBED ? 'GPS geht erst in der installierten Version. Hier kannst du den blauen Punkt ziehen.' : 'Dieser Browser hat kein GPS');
+  gpsOn = true; let first = true; toast('Suche Satelliten …');
+  watch = navigator.geolocation.watchPosition(p => { gps = {p:[p.coords.longitude,p.coords.latitude],a:p.coords.accuracy}; draw(); if (first) { first = false; fit(true); } if (view==='club') shotDraw(); }, e => { if (e.code===1) { setGps(false); toast('Standort ist gesperrt. In den iPhone-Einstellungen für Safari erlauben.'); } }, {enableHighAccuracy:true,maximumAge:1000,timeout:20000}); draw();
+};
+let oriOn = false; const ori = e => {
+  if (e.beta==null) return; const b = e.beta*rad, g = e.gamma*rad; pitch = Math.asin(clamp(-Math.cos(b)*Math.cos(g),-1,1));
+  if (e.webkitCompassHeading!=null) heading = e.webkitCompassHeading; else if (e.absolute) heading = (360-e.alpha)%360;
+  if (view==='club') { const r = calc(); compDraw(r); } if (live) $('tilt').textContent = (pitch>=0?'▲ ':'▼ ')+Math.abs(pitch/rad).toFixed(1).replace('.',',')+'°';
+};
+const startOri = async () => { if (oriOn) return true; try { if (window.DeviceOrientationEvent?.requestPermission && await DeviceOrientationEvent.requestPermission()!=='granted') return false; } catch { return false; } addEventListener('deviceorientationabsolute',ori); addEventListener('deviceorientation', e => { if (e.webkitCompassHeading!=null || !('ondeviceorientationabsolute' in window)) ori(e); }); return oriOn = true; };
+const loadWx = async force => {
+  if (EMBED) { if (!S.wind || force) S.wind = {s:14,d:270,g:22,t:17,src:'demo'}; return; }
+  if (!force && S.wind && S.wind.at && Date.now()-S.wind.at < (S.wind.src==='hand'?36e5:9e5)) return;
+  try { const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${COURSE.lat}&longitude=${COURSE.lon}&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh`), c = (await r.json()).current; S.wind = {s:c.wind_speed_10m,d:c.wind_direction_10m,g:c.wind_gusts_10m,t:c.temperature_2m,at:Date.now(),src:'auto'}; save(); if (force) toast('Wetter aktualisiert'); buildWind(); }
+  catch { if (S.wind && Date.now()-S.wind.at > 72e5) S.wind = null; if (force) toast('Wetter gerade nicht erreichbar'); } draw();
+};
+const buildWind = () => { if (S.wind?.s!=null) { $('wS').value = r0(S.wind.s); $('wD').value = (r0(S.wind.d/45)%8)*45; } };
+
+/* ---------- Foto-Messung ---------- */
+const cv = $('cv'), cx = cv.getContext('2d'), V = {img:null,s:1,x:0,y:0,h:[],tap:null}; let live = null, C = null;
+const DIAG = 43.267;
+const vSize = () => { const d = Math.min(devicePixelRatio||1,3); cv.width = cv.clientWidth*d; cv.height = cv.clientHeight*d; V.d = d; };
+const vFit = () => { V.s = Math.min(cv.clientWidth/V.w,cv.clientHeight/V.h0); V.x = (cv.clientWidth-V.w*V.s)/2; V.y = Math.max(0,(cv.clientHeight-V.h0*V.s)/2-60); };
+const vDraw = () => {
+  if (!V.img) return; const d = V.d; cx.setTransform(1,0,0,1,0,0); cx.fillStyle = '#06150f'; cx.fillRect(0,0,cv.width,cv.height); cx.setTransform(d*V.s,0,0,d*V.s,d*V.x,d*V.y); cx.imageSmoothingEnabled = V.s<3; cx.drawImage(V.img,0,0,V.w,V.h0); cx.setTransform(d,0,0,d,0,0);
+  const P = V.h.map(h => [h.x*V.s+V.x,h.y*V.s+V.y]), cross = (x,y,c) => { cx.lineWidth = 4; cx.strokeStyle = '#06150f'; for (let k=0;k<2;k++) { cx.beginPath(); cx.moveTo(x-30,y); cx.lineTo(x-5,y); cx.moveTo(x+5,y); cx.lineTo(x+30,y); cx.moveTo(x,y-18); cx.lineTo(x,y-5); cx.moveTo(x,y+5); cx.lineTo(x,y+18); cx.stroke(); cx.lineWidth = 2; cx.strokeStyle = c; } };
+  if (C && C.mode==='one' && P.length===2) { cx.strokeStyle = '#f1d58a'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(P[0][0]-22,P[0][1]); cx.lineTo(P[1][0]-22,P[1][1]); cx.stroke(); }
+  P.forEach((p,k) => { cross(p[0],p[1],V.h[k].c); cx.font = '600 15px B,sans-serif'; const w = cx.measureText(V.h[k].t).width; cx.fillStyle = '#06150fcc'; cx.fillRect(p[0]+34,p[1]-12,w+12,24); cx.fillStyle = '#fff'; cx.fillText(V.h[k].t,p[0]+40,p[1]+5); });
+  if (V.drag!=null) { const h = V.h[V.drag], R = 62, z = Math.max(V.s*2.4,1.5), X = P[V.drag][0] < cv.clientWidth/2 ? cv.clientWidth-R-14 : R+14, Y = $('chud').offsetHeight+R+10; cx.save(); cx.beginPath(); cx.arc(X,Y,R,0,7); cx.clip(); cx.fillStyle='#06150f'; cx.fill(); cx.drawImage(V.img,X-h.x*z,Y-h.y*z,V.w*z,V.h0*z); cross(X,Y,h.c); cx.restore(); cx.lineWidth = 3; cx.strokeStyle = '#fff'; cx.beginPath(); cx.arc(X,Y,R,0,7); cx.stroke(); }
+};
+const ptr = new Map(); let mv = 0, pin = 0;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(), p = [e.clientX-r.left,e.clientY-r.top]; ptr.set(e.pointerId,p); if (ptr.size===1) { mv = 0; let b=56; V.drag = null; V.h.forEach((h,k) => { const D = Math.hypot(h.x*V.s+V.x-p[0],h.y*V.s+V.y-p[1]); if (D<b) { b=D; V.drag=k; } }); vDraw(); } else { V.drag = null; mv = 99; } });
+cv.addEventListener('pointermove', e => { const o = ptr.get(e.pointerId); if (!o) return; const r = cv.getBoundingClientRect(), p = [e.clientX-r.left,e.clientY-r.top], dx = p[0]-o[0], dy = p[1]-o[1];
+  if (ptr.size===2) { const q = [...ptr].find(([k]) => k!==e.pointerId)[1], a = Math.hypot(o[0]-q[0],o[1]-q[1]), b = Math.hypot(p[0]-q[0],p[1]-q[1]); zoomAt((p[0]+q[0])/2,(p[1]+q[1])/2,b/Math.max(a,1)); V.x += dx/2; V.y += dy/2; }
+  else { mv += Math.abs(dx)+Math.abs(dy); if (V.drag!=null) { if (mv>3) { V.h[V.drag].x += dx/V.s; V.h[V.drag].y += dy/V.s; calcPhoto(); } } else { V.x += dx; V.y += dy; } }
+  ptr.set(e.pointerId,p); vDraw(); });
+/* beide Griffe im freien Bereich zwischen Kopfzeile und Blatt halten */
+const refit = () => { if (V.h.length<2) return; const t = $('chud').offsetHeight+34, b = cv.clientHeight-$('cbot').offsetHeight-34, Y = V.h.map(h => h.y*V.s+V.y), lo = Math.min(...Y), hi = Math.max(...Y); if (lo>=t && hi<=b && hi-lo>(b-t)*.3) return; const H = Math.max(6,Math.abs(V.h[0].y-V.h[1].y)); V.s = clamp((b-t)*.72/H,.05,12); V.x = cv.clientWidth/2-(V.h[0].x+V.h[1].x)/2*V.s; V.y = (t+b)/2-(V.h[0].y+V.h[1].y)/2*V.s; };
+const up = e => { const wasH = V.drag!=null; const p = ptr.get(e.pointerId); ptr.delete(e.pointerId); if (p && mv<8 && e.type==='pointerup' && V.drag==null && V.tap) V.tap((p[0]-V.x)/V.s,(p[1]-V.y)/V.s); if (!ptr.size) { V.drag = null; if (C && C.mode==='one' && wasH) refit(); } vDraw(); };
+cv.addEventListener('pointerup',up); cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(e.clientX-r.left,e.clientY-r.top,Math.exp(-e.deltaY/400)); vDraw(); },{passive:false});
+const zoomAt = (x,y,k) => { const n = clamp(V.s*k,.05,14); k = n/V.s; V.x = x-(x-V.x)*k; V.y = y-(y-V.y)*k; V.s = n; };
+const focusOn = (x,y,s) => { V.s = s; V.x = cv.clientWidth/2-x*s; V.y = cv.clientHeight*.4-y*s; };
+
+const exifF35 = async file => { try { const v = new DataView(await file.slice(0,262144).arrayBuffer()); if (v.getUint16(0)!==0xFFD8) return 0; let o = 2; while (o < v.byteLength-10) { const m = v.getUint16(o), l = v.getUint16(o+2); if (m===0xFFE1 && v.getUint32(o+4)===0x45786966) { const t = o+10, le = v.getUint16(t)===0x4949, u2 = a => v.getUint16(a,le), u4 = a => v.getUint32(a,le), find = (ifd,tag) => { const n = u2(ifd); for (let i=0;i<n;i++) { const e = ifd+2+i*12; if (u2(e)===tag) return e; } return 0; }, a = find(t+u4(t+4),0x8769); if (!a) return 0; const b = find(t+u4(a+8),0xA405); return b ? u2(b+8) : 0; } if ((m&0xFF00)!==0xFF00) return 0; o += 2+l; } } catch {} return 0; };
+const loadFile = async file => { const f35 = await exifF35(file), im = new Image(), u = URL.createObjectURL(file); im.src = u; await im.decode(); return {img:im,w:im.naturalWidth,h:im.naturalHeight,f35:f35||26,exif:!!f35,src:'cam',pitch:null}; };
+const fpx = p => p.fx || p.f35/DIAG*Math.hypot(p.w,p.h)*(S.cal[p.src]||1);
+const camUi = o => { $('camHome').style.display = o.home?'block':'none'; $('video').style.display = o.live?'block':'none'; cv.style.display = o.photo?'block':'none'; $('chud').style.display = o.home?'none':'flex'; $('cbot').style.display = o.bot?'block':'none'; for (const k of ['shut','aim']) $(k).style.display = o.live?'block':'none'; $('tilt').style.display = o.live&&oriOn?'block':'none'; $('zoomBox').style.display = o.live?'block':'none'; };
+const closeCam = () => { stopLive(); C = null; V.img = null; camUi({home:true}); };
+const stopLive = () => { if (live) { live.getTracks().forEach(t => t.stop()); live = null; $('video').srcObject = null; } };
+const hint = t => $('chint').textContent = t;
+const begin = (mode,p) => { C = {mode,step:1,ph:[p],pts:[],base:C?.base||6,bg:C?.bg??5000,p0:player(),demo:p.src==='demo'}; showPhoto(p); };
+const showPhoto = p => {
+  stopLive(); V.img = p.img; V.w = p.w; V.h0 = p.h; V.h = []; camUi({photo:true,bot:C.mode==='one'}); vSize(); vFit(); C.d = null;
+  if (C.mode==='one') { hint('Tippe auf die Fahne'); botOne(); V.tap = (x,y) => { if (V.h.length) return; const R = ranges(), est = R && R.mid<400 && !C.demo ? S.flagH*fpx(p)/R.mid : p.h*.035, H = clamp(est,14,p.h*.6); V.h = [{x,y:y-H/2,t:'Oben',c:'#ff4b26'},{x,y:y+H/2,t:'Unten am Loch',c:'#f1d58a'}]; focusOn(x,y,clamp(cv.clientHeight*.26/H,V.s,12)); hint('Striche genau auf Fahnenspitze und Stockfuß ziehen'); calcPhoto(); refit(); vDraw(); }; }
+  else { const n = C.ph.length; hint(`Foto ${n}: Tippe auf den Fahnenstock`); V.tap = (x,y) => { if (V.h.length===0) { V.h.push({x,y,t:'Fahne',c:'#ff4b26'}); hint(`Foto ${n}: Tippe auf ${n===1?'einen markanten Punkt weit dahinter':'denselben Punkt weit dahinter'}`); } else if (V.h.length===1) { V.h.push({x,y,t:'Hintergrund',c:'#f1d58a'}); hint('Passt alles? Zum Korrigieren ziehen.'); botTwo(); camUi({photo:true,bot:true}); calcPhoto(); } }; }
+  vDraw();
+};
+const zoomChips = p => p.src!=='cam' ? '' : `<div class="chips" aria-label="Zoomstufe">${[[13,'0,5×'],[26,'1×'],[52,'2×']].map(([f,t]) => `<button data-f="${f}" aria-pressed="${Math.abs(p.f35-f)<2}">${t}</button>`).join('')}</div><p class="mute">${p.exif?`Aus dem Foto gelesen: ${p.f35} mm`:'Zoomstufe wählen, mit der du fotografiert hast'}</p>`;
+const resHtml = () => { if (!C.d) return `<p class="mute">${C.mode==='one'?'Zoomen mit zwei Fingern.':C.ph.length===2&&V.h.length===2?'Die beiden Fotos zeigen kaum Unterschied. Geh weiter zur Seite.':''}</p>`; const R = ranges(), off = R && !C.demo && !spot().demo && R.mid<600 && Math.abs(R.mid-C.d)>Math.max(22,C.s*2.5); return `<div class="res"><span class="n">${C.d<100?C.d.toFixed(1).replace('.',','):r0(C.d)}</span><span class="pm">Meter ± ${Math.max(1,r0(C.s))}<br>${C.fused?'beide Methoden kombiniert':C.demo?'Übungsbild, echt sind 142 m':C.mode==='one'?'über die Fahnenhöhe':'über zwei Standorte'}</span></div>${off?`<p style="color:light-dark(#a62200,#ff9a80);font-size:15px">Laut Karte sind es bis zur Grünmitte ${r0(R.mid)} m. Prüf die Markierungen und die Zoomstufe.</p>`:''}`; };
+const doneRow = () => `<div class="row"><button class="btn red" data-a="use" ${C.d?'':'disabled'}>Übernehmen</button><button class="btn lt" data-a="again">Neu messen</button></div>`;
+const botOne = () => { const p = C.ph[0]; $('cbot').innerHTML = `<div id="resBox">${resHtml()}</div>${zoomChips(p)}${doneRow()}${C.demo?'':`<details><summary style="min-height:36px">Kamera eichen</summary><p class="mute">Kennst du die echte Entfernung, zum Beispiel an der 100-m-Marke der Range? Trag sie ein, dann misst die App künftig genauer.</p><div class="row" style="margin-top:8px"><input id="calD" type="number" inputmode="decimal" placeholder="Echte Meter" style="flex:1 1 120px;width:auto"><button class="btn lt" data-a="cal">Eichen</button></div></details>`}`; };
+const botTwo = () => { const p = C.ph.at(-1);
+  if (C.ph.length===1) $('cbot').innerHTML = `<h3>Jetzt zur Seite gehen</h3><p class="mute">Quer zur Fahne, je weiter desto genauer. Ideal sind 6 bis 10&nbsp;m.</p><div class="row" style="flex-wrap:nowrap"><label class="f" style="flex:1">Strecke (m)<input id="base" type="number" inputmode="decimal" step="0.1" value="${C.base}"></label><label class="f" style="flex:1">oder Schritte<input id="steps" type="number" inputmode="numeric" placeholder="à ${String(S.stepLen).replace('.',',')} m"></label></div><p class="mute">Wie weit ist der Punkt im Hintergrund weg?</p><div class="chips">${[[300,'Waldrand 300 m'],[800,'800 m'],[5000,'Berge, Horizont']].map(([d,t]) => `<button data-bg="${d}" aria-pressed="${C.bg===d}">${t}</button>`).join('')}</div>${zoomChips(p)}<label class="btn red" style="position:relative;width:100%">Zweites Foto${C.demo?' (Übung)':''}${C.demo?'<button data-a="demo2" style="position:absolute;inset:0" aria-label="Zweites Übungsfoto"></button>':'<input type="file" id="f2b" accept="image/*" '+(C.gal?'':'capture="environment"')+' style="position:absolute;inset:0;opacity:0;height:100%">'}</label>`;
+  else $('cbot').innerHTML = `<div id="resBox">${resHtml()}</div>${zoomChips(p)}${doneRow()}`; };
+const calcPhoto = () => {
+  if (!C) return; C.d = null; C.fused = false;
+  if (C.mode==='one') { if (V.h.length<2) return; const p = C.ph[0], f = fpx(p), px = Math.hypot(V.h[0].x-V.h[1].x,V.h[0].y-V.h[1].y); if (px<3) return; C.d = S.flagH*f/px; C.s = C.d*Math.hypot(1.2/px,.02,p.src==='live'&&S.cal.live===1?.06:.02); C.dh = null; if (p.pitch!=null) { const b = Math.max(V.h[0].y,V.h[1].y); C.dh = C.d*Math.tan(p.pitch-Math.atan((b-p.h/2)/f))+1.6; } }
+  else { C.pts[C.ph.length-1] = V.h.map(h => h.x); if (C.ph.length<2 || V.h.length<2) return; const az = k => { const p = C.ph[k], f = fpx(p), [t,r] = C.pts[k]; return Math.atan((t-p.w/2)/f)-Math.atan((r-p.w/2)/f); }, dl = Math.abs(az(1)-az(0)), bg = Math.atan(C.base/C.bg); if (dl<.0015) { $('resBox').innerHTML = resHtml(); return; } C.d = C.base/Math.tan(dl+bg); C.s = C.d*Math.hypot(2/(fpx(C.ph[0])*dl),.04,C.bg<2000?bg/dl*.25:0); C.dh = null; }
+  if (!C.demo) { const o = photo[C.mode==='one'?'two':'one']; if (o && o.key===hole().key && Date.now()-o.t<6e5 && Math.abs(o.d-C.d)<3*Math.hypot(o.s,C.s)) { C.raw = {d:C.d,s:C.s}; const a = 1/o.s**2, b = 1/C.s**2; C.d = (o.d*a+C.d*b)/(a+b); C.s = 1/Math.sqrt(a+b); C.fused = true; } else C.raw = {d:C.d,s:C.s}; }
+  const rb = $('resBox'); if (rb) { rb.innerHTML = resHtml(); const u = $('cbot').querySelector('[data-a=use]'); if (u) u.disabled = false; }
+};
+$('cbot').addEventListener('click', e => { const b = e.target.closest('button'); if (!b||!C) return; const d = b.dataset, re = () => { C.mode==='one'?botOne():botTwo(); calcPhoto(); };
+  if (d.f) { for (const p of C.ph) if (p===C.ph.at(-1)||C.ph.length===1) p.f35 = +d.f; re(); } else if (d.bg) { readBase(); C.bg = +d.bg; re(); } else if (d.a==='again') closeCam();
+  else if (d.a==='demo2') { e.preventDefault(); readBase(); C.base = 6; C.ph.push(demoPic(2)); showPhoto(C.ph[1]); }
+  else if (d.a==='cal') { const t = num($('calD').value); if (!(t>3)||!C.raw) return toast('Bitte erst markieren und eine Entfernung eintragen'); const k = t/C.raw.d; if (k<.6||k>1.6) return toast('Das passt nicht zusammen. Prüf Markierung und Zoomstufe.'); S.cal[C.ph[0].src] *= k; save(); photo = {}; re(); toast('Kamera geeicht'); }
+  else if (d.a==='use' && C.d) { if (C.demo) { toast('Übung fertig, es wird nichts übernommen'); return closeCam(); } photo[C.mode] = {...C.raw,t:Date.now(),key:hole().key}; meas = {d:C.d,s:C.s,dh:C.dh,t:Date.now(),key:hole().key,p:player()}; target = null; navigator.vibrate?.(60); closeCam(); show('club'); } });
+const readBase = () => { const s = num($('steps')?.value), b = num($('base')?.value); if (s>0) C.base = s*S.stepLen; else if (b>0) C.base = b; };
+$('cbot').addEventListener('change', async e => { if (e.target.id==='f2b' && e.target.files[0]) { readBase(); const p = await loadFile(e.target.files[0]).catch(() => null); if (!p) return toast('Foto konnte nicht gelesen werden'); if (!p.exif) p.f35 = C.ph[0].f35; C.ph.push(p); showPhoto(p); } else if (e.target.id==='steps') { readBase(); $('base').value = C.base.toFixed(1); } else if (e.target.id==='base') $('steps').value = ''; });
+for (const [id,m] of [['f1','one'],['f2','two'],['f3','ask']]) $(id).addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const p = await loadFile(f).catch(() => null); if (!p) return toast('Foto konnte nicht gelesen werden'); if (m==='ask') { $('dlg').innerHTML = '<h3>Wie willst du messen?</h3><div class="row"><button class="btn" id="m1">Ein Foto</button><button class="btn red" id="m2">Zwei Fotos</button></div>'; $('dlg').showModal(); $('m1').onclick = () => { $('dlg').close(); begin('one',p); }; $('m2').onclick = () => { $('dlg').close(); begin('two',p); C.gal = true; }; } else begin(m,p); });
+/* Übungsbild: Fahne in 142 m, Sendemast in 5 km, f = 3000 px */
+const demoPic = n => { const W=2000,H=1500,f=3000,c=document.createElement('canvas'); c.width=W; c.height=H; const g=c.getContext('2d'), sk=g.createLinearGradient(0,0,0,800); sk.addColorStop(0,'#5fa6d6'); sk.addColorStop(1,'#d8ecf3'); g.fillStyle=sk; g.fillRect(0,0,W,H);
+  const off = n===2 ? 40 : 0, hill = (y,a,c2,s) => { g.fillStyle=c2; g.beginPath(); g.moveTo(0,H); for (let x=0;x<=W;x+=20) g.lineTo(x,y-a*Math.exp(-(((x-off-s)/330)**2))-18*Math.sin((x-off)/190)); g.lineTo(W,H); g.fill(); }; hill(760,190,'#8fb3b5',620); hill(780,120,'#6f9d92',1500);
+  const mx = 1180+off; g.fillStyle='#4c5f60'; g.fillRect(mx-3,650,6,130); g.fillRect(mx-12,690,24,5); hill(840,22,'#2f6b48',1000); g.fillStyle='#4f9d5c'; g.fillRect(0,880,W,H); g.fillStyle='#63b46d'; g.beginPath(); g.ellipse(900,1010,620,56,0,0,7); g.fill(); g.fillStyle='#ecd596'; g.beginPath(); g.ellipse(1360,1050,150,26,0,0,7); g.fill();
+  const az = Math.atan((mx-1000)/f), a1 = Math.atan((1180-1000)/f), t1 = Math.atan((930-1000)/f), tx = n===1 ? 930 : 1000+f*Math.tan(az+(t1-a1)-(Math.atan(6/142)-Math.atan(6/5000))), px = 2.13*f/142; g.fillStyle='#fff'; g.fillRect(tx-1.5,1000-px,3,px); g.fillStyle='#ff4b26'; g.beginPath(); g.moveTo(tx+1,1000-px); g.lineTo(tx+19,1000-px+6); g.lineTo(tx+1,1000-px+13); g.fill();
+  return {img:c,w:W,h:H,fx:f,src:'demo',pitch:null}; };
+$('try1').onclick = () => begin('one',demoPic(1)); $('try2').onclick = () => { begin('two',demoPic(1)); C.bg = 5000; };
+$('cx').onclick = closeCam;
+$('live').onclick = async () => {
+  if (EMBED || !navigator.mediaDevices?.getUserMedia) return toast('Der Live-Sucher geht erst in der installierten Version. „Ein Foto“ funktioniert auch hier.');
+  await startOri(); try { live = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false}); } catch { return toast('Kamera ist gesperrt oder belegt'); }
+  const v = $('video'); v.srcObject = live; await v.play().catch(()=>{}); camUi({live:true}); hint('Fahne in den Rahmen und auslösen'); const t = live.getVideoTracks()[0], z = t.getCapabilities?.().zoom; V.zoom = 1;
+  $('zoomBox').innerHTML = z && z.max>=2 ? [1,2,3].filter(k => k<=z.max).map(k => `<button data-z="${k}" aria-pressed="${k===1}">${k}×</button>`).join(' ') : ''; };
+$('zoomBox').onclick = e => { const z = +e.target.dataset.z; if (!z||!live) return; live.getVideoTracks()[0].applyConstraints({advanced:[{zoom:z}]}).then(() => { V.zoom = z; for (const b of $('zoomBox').children) b.setAttribute('aria-pressed',+b.dataset.z===z); }).catch(()=>{}); };
+$('shut').onclick = () => { const v = $('video'), c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v,0,0); const p = {img:c,w:c.width,h:c.height,src:'live',pitch}; p.fx0 = .751*Math.max(c.width,c.height)*(V.zoom||1); Object.defineProperty(p,'fx',{get(){ return this.fx0*S.cal.live; }}); begin('one',p); };
+$('flagH').onchange = e => { S.flagH = clamp(num(e.target.value)||2.13,1,4); e.target.value = S.flagH; save(); };
+
+/* ---------- Navigation und Dialoge ---------- */
+const show = v => { if (view==='cam' && v!=='cam') closeCam(); view = v; for (const k of ['map','cam','club','score']) { $('v-'+k).classList.toggle('on',k===v); const b = $('n-'+k); k===v ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current'); } if (v==='club') buildClub(); if (v==='score') drawScore(); if (v==='cam') closeCam(); if (v==='map' && map) map.resize(); draw(); if (v==='map') fit(); if (v!=='map'&&v!=='cam') $('v-'+v).scrollTop = 0; };
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); };
+$('prev').onclick = () => go(-1); $('next').onclick = () => go(1); $('rec').onclick = () => show('club'); $('wind').onclick = () => { show('club'); $('comp').scrollIntoView({block:'center'}); };
+$('gpsBtn').onclick = () => setGps(!gpsOn);
+$('dBtn').onclick = () => { if (!mapReady) return; d3 = !d3; lastFit = ''; map.stop(); map.setTerrain(d3?{source:'dem',exaggeration:1.2}:null); draw(); if (d3) { toast('Gelände lädt …'); map.once('idle',() => { if (d3) { fit(true); } }); } else fit(true); };
+$('plate').onclick = () => { if (meas) { meas = null; draw(); } fit(true); };
+dlg.addEventListener('click', e => { if (e.target===dlg) dlg.close(); });
+$('hazBtn').onclick = () => { const H = hazards(); dlg.innerHTML = `<h3>Hindernisse auf ${hole().key}</h3>${H.length ? H.map(x => `<div class="hz"><span>${x.t}<br><span class="mute">${x.s}</span></span><span class="mute">bis davor<br><b>${r0(x.f)} m</b></span><span class="mute">drüber ab<br><b>${r0(x.b)} m</b></span></div>`).join('') : `<p class="mute">${S.osm?'In der Spiellinie ist kein Bunker und kein Wasser eingetragen. Das heißt nicht sicher, dass dort keins ist.':'Die Platzdaten sind noch nicht geladen.'}</p>`}<button class="btn lt" data-a="close">Schließen</button>`; dlg.showModal(); };
+$('holeBtn').onclick = () => { const o = order(); dlg.innerHTML = [...S.combo].map((L,k) => `<div><p class="mute" style="margin-bottom:6px">${L} ${COURSE.loops[L].name}</p><div class="grid9">${o.slice(k*9,k*9+9).map((h,n) => `<button data-i="${k*9+n}" aria-pressed="${k*9+n===S.i}">${n+1}</button>`).join('')}</div></div>`).join('')+
+  `<p class="mute">Schleifen</p><div class="chips">${['AB','BC','CA','A','B','C'].map(c => `<button data-combo="${c}" aria-pressed="${c===S.combo}">${[...c].join(' + ')}</button>`).join('')}</div><p class="mute">Abschlag</p><div class="chips">${Object.entries(TEES).map(([k,v]) => `<button data-tee="${k}" aria-pressed="${k===S.tee}">${v}</button>`).join('')}</div>`+
+  (EMBED ? '' : `<p class="mute">Karte für ${hole().key}</p><div class="chips"><button data-a="setg">Grün versetzen</button><button data-a="sett">Abschlag versetzen</button><button data-a="reset">Zurücksetzen</button></div><div class="chips"><button data-layer="esri" aria-pressed="${S.layer==='esri'}">Luftbild Esri</button><button data-layer="lgl" aria-pressed="${S.layer==='lgl'}">Luftbild LGL 20 cm</button><button data-a="osm">Platzdaten neu laden</button></div>`)+`<div class="row"><button class="btn red" data-a="new">Neue Runde</button><button class="btn lt" data-a="close">Schließen</button></div>`; dlg.showModal(); };
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.closest('#score,#cbot,#start')) return; const d = b.dataset, h = hole();
+  if (d.a==='close') dlg.close(); else if (d.a==='new') { dlg.close(); openStart(1); } else if (d.i!=null) { dlg.close(); go(+d.i-S.i); } else if (d.combo) { S.combo = d.combo; S.i = 0; save(); go(0); dlg.close(); } else if (d.tee) { S.tee = d.tee; plan = {}; save(); dlg.close(); draw(); fit(); } else if (d.layer) { setLayer(d.layer); dlg.close(); }
+  else if (d.a==='setg'||d.a==='sett') { setMode = d.a==='setg'?'g':'t'; dlg.close(); draw(); } else if (d.a==='cancel') { setMode = null; draw(); } else if (d.a==='reset') { delete S.pos[h.key]; plan = {}; save(); dlg.close(); draw(); fit(true); } else if (d.a==='osm') { dlg.close(); loadOsm(true); }
+  else if (d.a==='here') { if (gpsOn&&gps) { if (gps.a>12) return toast(`GPS noch zu ungenau (± ${r0(gps.a)} m)`); S.pos[h.key] = {...S.pos[h.key],g:gps.p}; save(); draw(); fit(true); toast('Grün gespeichert'); } else { setGps(true); toast('GPS startet. Tippe gleich nochmal.'); } }
+  else if (d.a==='gps') setGps(true); else if (d.a==='shot') { shotStart = gps.p; shotDraw(); } else if (d.a==='shotX') { shotStart = null; shotDraw(); }
+  else if (d.a==='shotEnd') { const c = $('shotClub').value, m = r0(dist(shotStart,gps.p)); if (m<5) return toast('Du stehst noch am Startpunkt'); (S.shots[c] ||= []).push(m); S.shots[c] = S.shots[c].slice(-20); shotStart = null; save(); buildClub(); toast(m+' m gespeichert'); } });
+for (const id of ['wS','wD']) $(id).addEventListener('change', () => { const s = num($('wS').value); if (s>=0) { S.wind = {s,d:+$('wD').value,t:S.wind?.t??null,at:Date.now(),src:'hand'}; save(); draw(); } });
+$('wAuto').onclick = () => loadWx(true).then(() => { buildWind(); draw(); }); $('tour').onchange = e => { S.tour = e.target.checked; save(); draw(); };
+$('compBtn').onclick = async () => { if (EMBED) return toast('Der Kompass geht erst in der installierten Version.'); (await startOri()) ? toast('Halte das Handy flach') : toast('Bewegungssensor ist gesperrt'); };
+
+/* ---------- Bag ---------- */
+const bagRows = () => CLUBS.filter(has).map(c => { const a = S.shots[c[0]]||[], av = a.length ? r0(a.reduce((x,y)=>x+y,0)/a.length) : 0, o = []; for (let l=c[5]; l<=c[6]; l+=c[0]==='d'?.5:1) o.push(l); if (!o.includes(loft(c))) o.push(loft(c));
+  return `<div class="br"><span class="club">${clubSvg(c)}</span><span><b>${c[1]}</b>${av?`<small class="mute">${a.length} gemessen, Ø ${av} m mit Roll</small>`:''}</span><select data-loft="${c[0]}" aria-label="Loft ${c[1]}">${o.map(l => `<option value="${l}"${l===loft(c)?' selected':''}>${deg(l)}</option>`).join('')}</select><input data-c="${c[0]}" type="number" inputmode="numeric" min="0" max="350" value="${carry(c)}" aria-label="${c[1]} Carry in Metern"></div>`; }).join('') + `<div class="br"><span class="club"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M70 70L80 0" stroke="#71837b" stroke-width="3.4"/><path d="M14 70h60q6 0 6 6v10q0 5-6 5H14q-5 0-5-5V75q0-5 5-5z" fill="#b4c3bd" stroke="#5c6f67"/><path d="M44 70v8" stroke="#ff4b26" stroke-width="4"/></svg></span><span><b>Putter</b><small class="mute">ist immer dabei</small></span></div>`;
+const bagChange = e => { const d = e.target.dataset; if (d.loft) S.lofts[d.loft] = +e.target.value; else if (d.c) { const v = parseInt(e.target.value); if (d.c==='i7') S.i7 = clamp(v||130,40,230); else if (v>0) S.own[d.c] = clamp(v,10,350); else delete S.own[d.c]; } else return; save(); draw(); if (stStep===2 && $('start').classList.contains('on')) bagDraw(); else buildClub(); };
+$('bag').addEventListener('change', bagChange);
+
+/* ---------- Loch-Infos ---------- */
+const rank = h => { const L = COURSE.loops[h.L].si, v = [...L].sort((a,b)=>a-b).indexOf(L[h.n])+1; return v===1?'Schwerste Bahn der Schleife':v===9?'Leichteste Bahn der Schleife':v<=3?`Platz ${v} der schwersten Bahnen`:v>=7?'Eine der leichteren Bahnen':'Mittlere Schwierigkeit'; };
+const planOf = h => { const bag = CLUBS.filter(has).sort((x,y) => carry(y)-carry(x)), out = []; let rem = h.len; if (!bag.length) return out; const min = carry(bag.at(-1));
+  for (let k=0;k<6 && rem>(k?25:12);k++) { const b = k ? bag.filter(c => c[0]!=='d') : bag; if (!b.length) break; const top = carry(b[0]); let c;
+    if (rem<=top+6) c = b.reduce((x,y) => Math.abs(carry(y)-rem)<Math.abs(carry(x)-rem)?y:x); else { c = b[0]; const left = rem-top; if (h.par>3 && left>25 && left<min*.8) c = b.reduce((x,y) => Math.abs(rem-carry(y)-min*1.15)<Math.abs(rem-carry(x)-min*1.15)?y:x); }
+    const part = carry(c)>rem*1.12; out.push({c,m:r0(Math.min(carry(c),rem)),part}); rem -= carry(c); } out.chip = rem>6 ? r0(rem) : 0; return out; };
+const noteHtml = h => (NOTES[h.key]||[]).map(([t,q]) => `<p>${t} <span class="mute">(${q})</span></p>`).join('');
+const profile = h => { const s = spot(h); if (EMBED || s.demo || !s.g || !s.t) return ''; const ln = s.line && !S.pos[h.key] ? s.line : [s.t,s.g], seg = []; let L = 0; for (let i=1;i<ln.length;i++) { const d = dist(ln[i-1],ln[i]); seg.push([L,d,ln[i-1],ln[i]]); L += d; }
+  const P = [...Array(33)].map((_,k) => { const at = L*k/32, g = seg.find(q => at<=q[0]+q[1]+.01)||seg.at(-1), f = clamp((at-g[0])/g[1],0,1); return elev([g[2][0]+(g[3][0]-g[2][0])*f,g[2][1]+(g[3][1]-g[2][1])*f]); }); if (P.some(v => v==null)) return '<p class="mute">Höhenprofil lädt …</p>';
+  const lo = Math.min(...P), hi = Math.max(...P,lo+12), X = k => 10+k*10, Y = v => 84-(v-lo)/(hi-lo)*52, dh = P[32]-P[0], pts = P.map((v,k) => X(k)+' '+Y(v).toFixed(1)).join('L');
+  return `<svg viewBox="0 0 340 112" style="width:100%;display:block" role="img" aria-label="Höhenprofil vom Abschlag zum Grün"><path d="M${pts}L330 96L10 96Z" fill="#57a867"/><path d="M${pts}" fill="none" stroke="#1a4a3a" stroke-width="3"/><circle cx="10" cy="${Y(P[0])}" r="5" fill="#1d74ff"/><path d="M330 ${Y(P[32])}v-26l-15 6 15 6" fill="#ff4b26" stroke="#ff4b26" stroke-width="2"/><g font-family="BC,sans-serif" font-weight="600" font-size="14" fill="currentColor"><text x="10" y="110">Abschlag</text><text x="330" y="110" text-anchor="end">Grün</text></g></svg><p><b>${Math.abs(dh)<2?'Etwa eben':`${r0(Math.abs(dh))} m ${dh>0?'bergauf':'bergab'}`}</b> <span class="mute">vom Abschlag zum Grün, grob aus dem Geländemodell</span></p>`; };
+const infoHtml = h => { const lp = COURSE.loops[h.L], pl = planOf(h), hz = !EMBED && hole().key===h.key ? hazards() : [], mx = Math.max(...Object.values(lp.len).map(l => l[h.n]));
+  return `<div class="ih" tabindex="-1" autofocus style="outline:0"><b>${h.key}</b><span><strong>Par ${h.par}, ${h.len} m</strong><br>${rank(h)} (HCP ${h.si})</span></div>${noteHtml(h)||`<p class="mute">Zu dieser Bahn habe ich keine Beschreibung gefunden. ${lp.name}: ${ABOUT[h.L]}</p>`}<div id="prof">${profile(h)}</div>
+  ${S.tour||!pl.length?'':`<h3>So könntest du sie spielen</h3><div class="plan">${pl.map((p,k) => `<div><span class="club">${clubSvg(p.c)}</span><b>${p.c[1]}</b><small>${p.part?'Teilschwung, ':''}${p.m} m</small></div>`).join('')}</div><p class="mute">${pl.length} ${pl.length===1?'Schlag':'Schläge'}${pl.chip?` und ein Chip über etwa ${pl.chip} m`:' bis zum Grün'}, gerechnet mit Scorekarten-Länge und deinen Weiten. Ohne Hang, Knick und Hindernisse.</p>`}
+  <h3>Längen</h3><div>${Object.entries(TEES).map(([t,n]) => `<div class="tl"><span>${n}</span><i style="width:${lp.len[t][h.n]/mx*100}%;${t===S.tee?'background:var(--flag)':''}"></i><b>${lp.len[t][h.n]} m</b></div>`).join('')}</div>
+  ${hz.length?`<h3>Hindernisse ab deiner Position</h3>${hz.map(x => `<div class="hz"><span>${x.t}, ${x.s}</span><b>${r0(x.f)} m</b><span class="mute">drüber ab ${r0(x.b)} m</span></div>`).join('')}`:''}
+  <label class="f">Deine Notiz zu ${h.key}<textarea id="note" data-key="${h.key}" rows="2" maxlength="300" placeholder="Zum Beispiel: links bleiben, Grün fällt nach rechts">${esc(S.notes[h.key]||'')}</textarea></label>`; };
+const openInfo = () => { const h = hole(); dlg.innerHTML = infoHtml(h)+'<button class="btn" data-a="close" style="width:100%">Zur Karte</button>'; dlg.dataset.info = h.key; dlg.showModal(); dlg.scrollTop = 0; };
+$('infoBtn').onclick = openInfo;
+document.addEventListener('change', e => { if (e.target.id==='note') { const k = e.target.dataset.key, v = e.target.value.trim(); if (v) S.notes[k] = v; else delete S.notes[k]; save(); } });
+
+/* ---------- Start: Löcher, dann Bag ---------- */
+let stStep = 0, stEdit = false, stI = 0, stCombo = S.combo;
+const openStart = (n,edit=false) => { stStep = n; stEdit = edit; stCombo = S.combo; stI = 0; $('start').classList.add('on'); stDraw(); $('stBody').scrollTop = 0; };
+const stHoles = () => { const c = S.combo; S.combo = stCombo; const o = order(); S.combo = c; return o; };
+const stDraw = () => { $('start').dataset.step = stStep; const b = $('stBody');
+  if (stStep===1) { const o = stHoles(), h = o[stI]||o[0], played = S.sc.some(x => x && Object.keys(x).length);
+    b.innerHTML = `${played?`<button class="btn lt" data-st="resume" style="width:100%;margin-bottom:18px">Runde fortsetzen bei ${hole().key}</button>`:''}<h2>Welche Löcher spielst du?</h2>
+    <div class="loops">${['AB','BC','CA','A','B','C'].map(c => { const l = [...c].map(x => COURSE.loops[x]); return `<button data-stc="${c}" aria-pressed="${c===stCombo}"><b>${[...c].join(' + ')}</b><span>${l.map(x => x.name).join(', ')}</span><span>${c.length*9} Loch, Par ${l.reduce((s,x)=>s+x.par.reduce((p,q)=>p+q),0)}</span></button>`; }).join('')}</div>
+    <h3>Wo startest du?</h3>${[...stCombo].map((L,k) => `<p class="mute">${L} ${COURSE.loops[L].name}</p><div class="grid9">${o.slice(k*9,k*9+9).map((x,n) => `<button data-sti="${k*9+n}" aria-pressed="${k*9+n===stI}" aria-label="${x.key}, Par ${x.par}">${n+1}</button>`).join('')}</div>`).join('')}
+    <div class="peek"><div class="ih"><b>${h.key}</b><span><strong>Par ${h.par}, ${h.len} m</strong><br>${rank(h)}</span></div>${noteHtml(h)||`<p>${ABOUT[h.L]}</p>`}${S.notes[h.key]?`<p><b>Deine Notiz:</b> ${esc(S.notes[h.key])}</p>`:''}</div>
+    <h3>Abschlag</h3><div class="chips">${Object.entries(TEES).map(([k,v]) => `<button data-stt="${k}" aria-pressed="${k===S.tee}">${v}</button>`).join('')}</div>`;
+    $('stFoot').innerHTML = '<button class="btn red" data-st="bag">Weiter zum Bag</button>'; }
+  else { b.innerHTML = `<h2>Was hast du dabei?</h2><p class="mute">Zieh die beiden Griffe nach links und rechts oder tippe einzelne Schläger an.</p><div class="chips" id="sets"><button data-set="half">Halbsatz</button><button data-set="full">Ganzer Satz</button><button data-set="seven">Nur Eisen 7</button></div>
+    <div id="bar"></div><p id="cnt" class="mute"></p><div id="tiles"></div>
+    <section style="margin-top:20px"><h3>Wie weit fliegt dein Eisen 7?</h3><div class="row" style="flex-wrap:nowrap"><input id="r7" type="range" min="60" max="190" step="5" value="${S.i7}" aria-label="Carry Eisen 7"><b class="n" id="o7" style="font-size:38px;min-width:104px;text-align:right">${S.i7} m</b></div><p class="mute">Gemeint ist der Flug ohne Ausrollen. Daraus schätze ich alle anderen Weiten über den Loft.</p></section>
+    <section><h3>Loft und Weiten anpassen</h3><p class="mute">Der Loft steht oft auf der Sohle. Hat dein Wedge nur eine Gradzahl, nimm den Namen mit dem nächsten Loft. Gap und Approach Wedge sind fast dasselbe, die meisten haben höchstens eins davon.</p><div class="bl" id="stBag"></div></section>`;
+    $('stFoot').innerHTML = stEdit ? '<button class="btn red" data-st="done">Fertig</button>' : '<button class="btn lt" data-st="back" style="flex:0 0 100px">Zurück</button><button class="btn red" data-st="go">Runde starten</button>'; bagDraw(); } };
+const span = () => { const ix = CLUBS.map((c,k) => has(c)?k:-1).filter(k => k>=0); return ix.length ? [ix[0],ix.at(-1)] : [8,8]; };
+const bagDraw = () => { const N = CLUBS.length, [lo,hi] = span(), mx = Math.max(...CLUBS.map(carry));
+  $('bar').innerHTML = `<div class="cols">${CLUBS.map((c,k) => `<button data-t="${c[0]}" aria-pressed="${has(c)}" aria-label="${c[1]}, ${deg(loft(c))}" ${c[0]==='i7'?'class="mid"':''}><i style="height:${Math.max(8,r0(carry(c)/mx*134))}px"></i><span>${c[4]}</span></button>`).join('')}</div><div class="rail"><div class="fill" style="left:${lo/N*100}%;right:${(N-1-hi)/N*100}%"></div><button class="grip" data-g="0" aria-label="Längster Schläger" style="left:${lo/N*100}%"></button><button class="grip" data-g="1" aria-label="Kürzester Schläger" style="left:${(hi+1)/N*100}%"></button></div><div class="ends"><span>lang, wenig Loft</span><span>kurz, viel Loft</span></div>`;
+  const n = S.inBag.length+1; $('cnt').innerHTML = n>14 ? `<b>${n} Schläger mit Putter.</b> Erlaubt sind höchstens 14.` : `${n} Schläger mit Putter`;
+  $('tiles').innerHTML = CLUBS.map(c => `<button data-t="${c[0]}" aria-pressed="${has(c)}"><span class="club">${clubSvg(c)}</span><b>${c[1].replace('Pitching Wedge','Pitching W.').replace('Approach Wedge','Approach W.')}</b><small>${deg(loft(c))} · ${carry(c)} m</small></button>`).join(''); $('stBag').innerHTML = bagRows(); };
+const toggle = id => { S.inBag = S.inBag.includes(id) ? S.inBag.filter(x => x!==id) : [...S.inBag,id]; save(); bagDraw(); };
+let grip = null, gx = null; const st = $('start');
+const gripTo = k => { let [lo,hi] = span(); k = clamp(k,0,CLUBS.length-1); const ids = new Set(S.inBag); if (grip===0) { k = Math.min(k,hi); CLUBS.forEach((c,i) => { if (i>=k && i<lo) ids.add(c[0]); if (i<k) ids.delete(c[0]); }); } else { k = Math.max(k,lo); CLUBS.forEach((c,i) => { if (i<=k && i>hi) ids.add(c[0]); if (i>k) ids.delete(c[0]); }); } ids.add(CLUBS[k][0]); const q = CLUBS.map(c => c[0]).filter(x => ids.has(x)); if (q.join()!==S.inBag.join()) { S.inBag = q; bagDraw(); } };
+st.addEventListener('pointerdown', e => { const g = e.target.closest('.grip'); if (g) { grip = +g.dataset.g; gx = e.clientX; e.preventDefault(); } });
+addEventListener('pointermove', e => { if (grip==null || stStep!==2) return; const r = $('bar').getBoundingClientRect(); /* liegen beide Griffe an einem Schläger, entscheidet die Zugrichtung */ if (gx!=null) { const d = e.clientX-gx, [lo,hi] = span(); if (Math.abs(d)<5) return; if (lo===hi) grip = d<0?0:1; gx = null; } const k = Math.round((e.clientX-r.left)/r.width*CLUBS.length); gripTo(grip ? k-1 : k); });
+for (const t of ['pointerup','pointercancel']) addEventListener(t, () => { if (grip!=null) { grip = null; save(); } });
+st.addEventListener('keydown', e => { const g = e.target.closest?.('.grip'), d = e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0; if (!g||!d) return; grip = +g.dataset.g; gripTo(span()[grip]+d); const id = grip; grip = null; save(); st.querySelector(`[data-g="${id}"]`).focus(); });
+st.addEventListener('input', e => { if (e.target.id==='r7') { S.i7 = +e.target.value; $('o7').textContent = S.i7+' m'; } });
+st.addEventListener('change', e => { if (e.target.id==='r7') { save(); bagDraw(); } else { bagChange(e); if (e.target.dataset.c==='i7') { $('r7').value = S.i7; $('o7').textContent = S.i7+' m'; } } });
+st.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.stc) { stCombo = d.stc; stI = 0; stDraw(); } else if (d.sti!=null) { stI = +d.sti; stDraw(); } else if (d.stt) { S.tee = d.stt; plan = {}; stDraw(); }
+  else if (d.t) toggle(d.t); else if (d.set) { S.inBag = d.set==='seven' ? ['i7'] : [...SETS[d.set]]; save(); bagDraw(); }
+  else if (d.st==='bag') { stStep = 2; stDraw(); $('stBody').scrollTop = 0; } else if (d.st==='back') { const c = stCombo, i = stI; stStep = 1; stCombo = c; stI = i; stDraw(); }
+  else if (d.st==='resume') { S.started = Date.now(); save(); stClose(); } else if (d.st==='done') { save(); stClose(); if (view==='club') buildClub(); }
+  else if (d.st==='go') { if (!S.inBag.length) return toast('Wähl mindestens einen Schläger'); archive(); S.combo = stCombo; S.i = stI; S.started = Date.now(); target = null; meas = null; photo = {}; plan = {}; lastFit = ''; save(); stClose(); show('map'); fit(true); openInfo(); } });
+const stClose = () => { st.classList.remove('on'); draw(); if (view==='map' && map) { map.resize(); fit(true); } };
+$('bagBtn').onclick = () => openStart(2,true);
+
+/* ---------- Start ---------- */
+$('flagH').value = S.flagH;
+loadWx(); initMap(); draw(); loadOsm(); if (Date.now()-S.started > 432e5) openStart(1); setInterval(() => loadWx(),3e5);
+addEventListener('resize', () => { if (V.img) { vSize(); vDraw(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(), view==='cam' && !V.img && closeCam(); else loadWx(); });
+if (!EMBED && location.protocol==='https:') { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; const a = document.createElement('link'); a.rel = 'apple-touch-icon'; a.href = 'icon.png'; document.head.append(l,a); navigator.serviceWorker?.register('sw.js').catch(()=>{}); }
+window.__t = {map:()=>map,parseOsm,hazards,state:()=>({S,meas,C,V}),ranges,calc,player,spot};
+}
