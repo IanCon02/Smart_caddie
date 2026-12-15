@@ -1,5 +1,5 @@
 // App offline halten; angesehene Kartenkacheln merken, damit der Platz auch bei schlechtem Netz da ist.
-const APP='caddie-app-4',TILES='caddie-tiles-1';
+const APP='caddie-app-5',TILES='caddie-tiles-1';
 const FILES=['./','index.html','app.js','platz.js','manifest.webmanifest','icon.png','lib/maplibre-gl.js','lib/maplibre-gl.css','lib/barlow-condensed-latin-600-normal.woff2','lib/barlow-condensed-latin-700-normal.woff2','lib/barlow-latin-400-normal.woff2','lib/barlow-latin-600-normal.woff2'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(APP).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==APP&&x!==TILES).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
