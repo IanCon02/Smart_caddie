@@ -4,4 +4,4 @@ Golf-Caddie fürs Handy, eingerichtet für den Golfclub Hetzenhof: Entfernungen 
 
 Scores, Notizen und Schlagweiten bleiben im Browser des Geräts und werden nicht hochgeladen.
 
-Privates Projekt, keine offizielle App des Golfclubs. Karten: Esri, LGL Baden-Württemberg, OpenStreetMap. Wetter: Open-Meteo.
+Privates Projekt, keine offizielle App des Golfclubs. Platzkarte gezeichnet aus Daten von © OpenStreetMap-Mitwirkenden (ODbL). Luftbilder: Esri, LGL Baden-Württemberg. Wetter: Open-Meteo.

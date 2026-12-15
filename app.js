@@ -30,12 +30,13 @@ const num = v => parseFloat(String(v).replace(',','.'));
 
 /* ---------- Zustand ---------- */
 const KEY = 'hetzenhof-caddie-1';
-let S = {combo:'AB',tee:'g',i:0,players:[{name:'Ich',hcp:28}],sc:[{}],putts:{},inBag:null,lofts:{},own:{},i7:130,notes:{},started:0,flagH:2.13,pos:{},osm:null,layer:'lgl',wind:null,tour:false,cal:{live:1,cam:1},stepLen:0.8,shots:{},hist:[]};
+let S = {combo:'AB',tee:'g',i:0,players:[{name:'Ich',hcp:28}],sc:[{}],putts:{},inBag:null,lofts:{},own:{},i7:130,notes:{},started:0,flagH:2.13,pos:{},layer:'plan',planV:0,wind:null,tour:false,cal:{live:1,cam:1},stepLen:0.8,shots:{},hist:[]};
 try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) S = {...S,...o}; } catch {}
 if (!S.inBag) { const old = {d:200,w3:185,w5:172,h4:162,i5:150,i6:140,i7:130,i8:120,i9:110,pw:98,gw:84,sw:70,lw:55}; S.inBag = [...SETS.half];
   if (S.bag) { S.inBag = CLUBS.map(c => c[0]).filter(k => S.bag[k]>0); if (S.bag.i7>0) S.i7 = S.bag.i7; for (const k in old) if (S.bag[k]>0 && S.bag[k]!==old[k] && k!=='i7') S.own[k] = S.bag[k]; delete S.bag; } }
 const has = c => S.inBag.includes(c[0]), loft = c => S.lofts[c[0]] ?? c[3], C7 = CLUBS.find(c => c[0]==='i7');
 const carry = c => c[0]==='i7' ? S.i7 : S.own[c[0]] ?? Math.round(S.i7*curve(loft(c))/curve(loft(C7))), deg = v => String(v).replace('.',',')+'°';
+if (!S.planV) { S.layer = 'plan'; S.planV = 1; delete S.osm; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
 let gps = null, gpsOn = false, watch = null, plan = {}, target = null, meas = null, setMode = null, heading = null, pitch = null, view = 'map', shotStart = null, photo = {};
 const dlg = $('dlg'); let toastT; const toast = t => { $('toast').textContent = t; $('toast').style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => $('toast').style.display = 'none', 3200); };
@@ -46,19 +47,16 @@ const bear = (a,b) => { const l=(b[0]-a[0])*rad, y=Math.sin(l)*Math.cos(b[1]*rad
 const dest = (a,m,br) => [a[0]+m*Math.sin(br*rad)/(111320*Math.cos(a[1]*rad)), a[1]+m*Math.cos(br*rad)/111320];
 const mean = ps => [ps.reduce((s,p)=>s+p[0],0)/ps.length, ps.reduce((s,p)=>s+p[1],0)/ps.length];
 
+/* Punkt auf der Linie, von dem aus noch m Meter bis zum Ende bleiben */
+const along = (l,m) => { for (let i=l.length-1;i>0;i--) { const d = dist(l[i],l[i-1]); if (m<=d) { const f = m/d; return [l[i][0]+(l[i-1][0]-l[i][0])*f,l[i][1]+(l[i-1][1]-l[i][1])*f]; } m -= d; } return l[0]; };
 /* ---------- Loch und Lage ---------- */
 const order = () => [...S.combo].flatMap((L,k) => COURSE.loops[L].par.map((par,n) => ({L,n,key:L+(n+1),par,si:S.combo.length>1 ? COURSE.loops[L].si[n]+k : (COURSE.loops[L].si[n]+1)/2,len:COURSE.loops[L].len[S.tee][n]})));
 const hole = () => order()[S.i] || order()[0];
-const spot = (h = hole()) => {
-  const o = osm().holes[h.key] || BASE.holes[h.key] || {}, m = S.pos[h.key] || {};
-  let g = m.g || o.g, t = m.t || o.t, poly = m.g ? null : o.poly, demo = false;
-  if (!g && EMBED) { demo = true; const br = (h.n*67+h.L.charCodeAt(0)*40)%360; g = [COURSE.lon,COURSE.lat]; t = dest(g,h.len,br+180); poly = [...Array(25)].map((_,k) => dest(g,11+3*Math.cos((k*15)*2*rad),k*15)); }
-  return {g,t,poly,line:o.line,demo};
-};
+const spot = (h = hole()) => { const o = PL.holes[h.key], m = S.pos[h.key] || {}; return {g:m.g||o.g,t:m.t||o.t[S.tee],poly:m.g?null:o.poly,line:o.line}; };
 const player = () => {
   if (gpsOn && gps) return gps.p;
   const h = hole(), s = spot(h); if (plan[h.key]) return plan[h.key];
-  if (s.demo) return dest(s.g, Math.min(h.len,146), bear(s.g,s.t));
+  
   return s.t || (s.g ? dest(s.g,h.len,180) : null);
 };
 const dens = poly => poly.flatMap((p,k) => { const q = poly[(k+1)%poly.length]; return [0,.25,.5,.75].map(f => [p[0]+(q[0]-p[0])*f, p[1]+(q[1]-p[1])*f]); });
@@ -84,7 +82,7 @@ const aim = () => {
   if (target && p) return {d:dist(p,target),br,dh,src:'zum Ziel'};
   if (meas) return {d:meas.d,br,dh:meas.dh ?? dh,src:'per Foto',s:meas.s};
   if (!p || !s.g) return null;
-  return {d:dist(p,s.g),br,dh,src:s.demo ? 'Demo-Bahn' : gpsOn&&gps ? 'per GPS' : 'ab Marker'};
+  return {d:dist(p,s.g),br,dh,src:gpsOn&&gps ? 'per GPS' : 'ab Marker'};
 };
 const calc = () => {
   const a = aim(); if (!a) return null;
@@ -123,86 +121,85 @@ let map, mapReady = false, mk = {}, d3 = false, tilesOk = false, lastFit = '';
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 const LGL = 'https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=IMAGES_DOP_20_RGB&STYLES=&SRS=EPSG:3857&FORMAT=image/jpeg&WIDTH=512&HEIGHT=512&BBOX={bbox-epsg-3857}';
 const mkEl = (cls,html='') => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html; return e; };
+/* Plan-Stil: Rough gepunktet, Fairway schraffiert, Grün und Abschlag frei, Bunker voll, Wasser liniert, Bäume als Kreise */
+const CR = '#f3ecd6', INK = '#17392d';
+const pat = (n,f) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'); f(g,n); return g.getImageData(0,0,n,n); };
+const PATS = {
+  dots: pat(32,(g,n) => { g.fillStyle = CR+'80'; for (const [x,y] of [[8,8],[24,24]]) { g.beginPath(); g.arc(x,y,2.5,0,7); g.fill(); } }),
+  hatch: pat(32,(g,n) => { g.strokeStyle = CR+'a8'; g.lineWidth = 2.6; for (const o of [-16,0,16,32]) { g.beginPath(); g.moveTo(o-4,n+4); g.lineTo(o+n+4,-4); g.stroke(); } }),
+  waves: pat(24,(g,n) => { g.strokeStyle = '#bfe3ee'; g.lineWidth = 2.4; for (const y of [6,18]) { g.beginPath(); g.moveTo(-1,y); g.lineTo(n+1,y); g.stroke(); } })};
+const feat = (geo,p={}) => ({type:'Feature',properties:p,geometry:geo}), fc = f => ({type:'FeatureCollection',features:f}), shut = c => [...c,c[0]];
+const planData = () => fc([feat({type:'Polygon',coordinates:PL.course.map(shut)},{k:'course'}), ...['fw','gr','te','bu','wa','wo','bl','ra'].flatMap(k => PL[k].map(c => feat({type:'Polygon',coordinates:[shut(c)]},{k}))), ...['rd','pa','st'].flatMap(k => PL[k].map(c => feat({type:'LineString',coordinates:c},{k}))), ...PL.tr.map(t => feat({type:'Point',coordinates:[t[0],t[1]]},{k:'tr',r:t[2]}))]);
+let planIds = [];
 const initMap = () => {
   if (!window.maplibregl) return;
-  const src = {geo:{type:'geojson',attribution:'Platzdaten © OpenStreetMap',data:{type:'FeatureCollection',features:[]}}}, lay = [{id:'bg',type:'background',paint:{'background-color':'#2d6b47'}}];
+  const K = k => ['==',['get','k'],k], mpp = 156543.03*Math.cos(COURSE.lat*rad)/2, /* MapLibre: 512er-Kacheln */ px = z => ['*',['get','r'],2**z/mpp], wd = (a,b) => ['interpolate',['exponential',2],['zoom'],14,a,19,b];
+  const src = {geo:{type:'geojson',data:fc([])},plan:{type:'geojson',data:planData(),maxzoom:18,tolerance:.1,attribution:'Platzdaten © OpenStreetMap'}}, lay = [{id:'bg',type:'background',paint:{'background-color':'#143127'}}], vis = k => ({visibility:S.layer===k?'visible':'none'});
   if (!EMBED) {
     src.esri = {type:'raster',tiles:[ESRI],tileSize:256,maxzoom:19,attribution:'Luftbild © Esri, Maxar'};
     src.lgl = {type:'raster',tiles:[LGL],tileSize:512,minzoom:12,maxzoom:20,attribution:'Luftbild © LGL, www.lgl-bw.de, dl-de/by-2-0'};
-    src.dem = {type:'raster-dem',tiles:[DEMURL],tileSize:256,maxzoom:14,encoding:'terrarium',attribution:'Gelände: Mapzen/AWS, OSM-Daten © OpenStreetMap'};
-    lay.push({id:'esri',type:'raster',source:'esri',},{id:'lgl',type:'raster',source:'lgl',layout:{visibility:S.layer==='lgl'?'visible':'none'}});
+    src.dem = {type:'raster-dem',tiles:[DEMURL],tileSize:256,maxzoom:14,encoding:'terrarium',attribution:'Gelände: Mapzen/AWS'};
   }
-  const K = k => ['==',['get','k'],k], op = EMBED ? 1 : .3;
-  lay.push({id:'fw',type:'fill',source:'geo',filter:K('fw'),paint:{'fill-color':'#57a867','fill-opacity':EMBED?1:.12}},
-   {id:'wa',type:'fill',source:'geo',filter:K('wa'),paint:{'fill-color':'#2c84c9','fill-opacity':.4}},
-   {id:'bu',type:'fill',source:'geo',filter:K('bu'),paint:{'fill-color':'#f1d58a','fill-opacity':.55}},
-   {id:'gr',type:'fill',source:'geo',filter:K('gr'),paint:{'fill-color':'#9be08a','fill-opacity':op}},
-   {id:'grl',type:'line',source:'geo',filter:K('gr'),paint:{'line-color':'#d9ffcf','line-width':2}},
-   {id:'ri',type:'line',source:'geo',filter:K('ri'),paint:{'line-color':'#fff','line-width':1.6,'line-opacity':.65,'line-dasharray':[3,3]}},
-   {id:'li',type:'line',source:'geo',filter:K('li'),layout:{'line-cap':'round'},paint:{'line-color':'#fff','line-width':3.5}});
+  const F = (id,k,paint) => ({id,type:'fill',source:'plan',filter:K(k),paint}), LN = (id,k,paint) => ({id,type:'line',source:'plan',filter:K(k),layout:{'line-join':'round','line-cap':paint['line-dasharray']?'butt':'round'},paint});
+  const plan = [F('p-course','course',{'fill-color':'#1f4b39'}),F('p-rough','course',{'fill-pattern':'dots'}),F('p-wood','wo',{'fill-color':'#1a4030'}),
+   LN('p-stream','st',{'line-color':'#8cc4d6','line-width':wd(.8,4),'line-opacity':.7}),LN('p-road','rd',{'line-color':CR,'line-width':wd(1,9),'line-opacity':.3}),LN('p-path','pa',{'line-color':CR,'line-width':wd(.7,2.2),'line-opacity':.45,'line-dasharray':[3,2.5]}),
+   LN('p-range','ra',{'line-color':CR,'line-width':1.4,'line-opacity':.7,'line-dasharray':[5,4]}),
+   F('p-water','wa',{'fill-color':'#1d5a6e'}),F('p-waves','wa',{'fill-pattern':'waves'}),LN('p-waterl','wa',{'line-color':'#bfe3ee','line-width':wd(1.2,3)}),
+   F('p-fw','fw',{'fill-color':'#2f6a4c'}),F('p-hatch','fw',{'fill-pattern':'hatch'}),LN('p-fwl','fw',{'line-color':CR,'line-width':wd(1,3)}),
+   F('p-bu','bu',{'fill-color':CR}),F('p-gr','gr',{'fill-color':'#8fce86'}),LN('p-grl','gr',{'line-color':'#fff','line-width':wd(1.4,4)}),
+   F('p-te','te',{'fill-color':'#2f6a4c'}),LN('p-tel','te',{'line-color':CR,'line-width':wd(1,2.6)}),F('p-bl','bl',{'fill-color':'#b9c7b4'}),
+   {id:'p-tree',type:'circle',source:'plan',filter:K('tr'),paint:{'circle-radius':['interpolate',['exponential',2],['zoom'],13,px(13),20,px(20)],'circle-color':'#2b6647','circle-opacity':.92,'circle-stroke-color':CR,'circle-stroke-opacity':.8,'circle-stroke-width':wd(.4,1.6),'circle-pitch-alignment':'map'}},
+   LN('p-edge','course',{'line-color':CR,'line-width':wd(1.4,3)})];
+  planIds = plan.map(l => l.id); for (const l of plan) l.layout = {...l.layout,...vis('plan')};
+  if (!EMBED) lay.push({id:'esri',type:'raster',source:'esri',layout:{visibility:S.layer==='plan'?'none':'visible'}},{id:'lgl',type:'raster',source:'lgl',layout:vis('lgl')},
+    {...F('s-bu','bu',{'fill-color':'#f1d58a','fill-opacity':.45}),layout:{visibility:S.layer==='plan'?'none':'visible'}},{...LN('s-gr','gr',{'line-color':'#d9ffcf','line-width':2}),layout:{visibility:S.layer==='plan'?'none':'visible'}});
+  lay.push(...plan,{id:'rt',type:'line',source:'geo',filter:K('rt'),paint:{'line-color':CR,'line-width':2,'line-opacity':.9,'line-dasharray':[2.5,2.5]}},{id:'ri',type:'line',source:'geo',filter:K('ri'),paint:{'line-color':'#fff','line-width':1.6,'line-opacity':.8,'line-dasharray':[3,3]}},
+   {id:'li0',type:'line',source:'geo',filter:K('li'),layout:{'line-cap':'round'},paint:{'line-color':INK,'line-width':7,'line-opacity':.75}},{id:'li',type:'line',source:'geo',filter:K('li'),layout:{'line-cap':'round'},paint:{'line-color':'#fff','line-width':3.2}});
   try { map = new maplibregl.Map({container:'map',style:{version:8,sources:src,layers:lay},center:[COURSE.lon,COURSE.lat],zoom:15,maxZoom:20.5,maxPitch:75,attributionControl:{compact:true}}); }
   catch { $('map').textContent = ''; return; }
+  /* Fläche kann sich nach dem Start noch ändern (Schrift, Leiste, Drehen) */
+  let sz = ''; const mapRo = new ResizeObserver(() => { const c = $('map'), n = c.clientWidth+'x'+c.clientHeight; if (!c.clientWidth || n===sz) return; sz = n; map.resize(); if (mapReady) fit(true); }); mapRo.observe($('map')); setTimeout(() => { sz = ''; map.resize(); if (view==='map') fit(true); },900);
   mk.p = new maplibregl.Marker({element:mkEl('mk'),draggable:true}); mk.g = new maplibregl.Marker({element:mkEl('mk flag','<svg viewBox="0 0 30 44" width="30" height="44"><path d="M8 43V3" stroke="#fff" stroke-width="3"/><path d="M9 3l19 8-19 8z" fill="#ff4b26"/></svg>'),anchor:'bottom-left',offset:[-8,0]});
   mk.t = new maplibregl.Marker({element:mkEl('mk tgt'),draggable:true}); mk.l1 = new maplibregl.Marker({element:mkEl('lbl')}); mk.l2 = new maplibregl.Marker({element:mkEl('lbl')}); mk.ri = [0,1,2,3].map(() => new maplibregl.Marker({element:mkEl('lbl')}));
   mk.p.on('drag', () => { if (!gpsOn) { const l = mk.p.getLngLat(); plan[hole().key] = [l.lng,l.lat]; draw(); } });
   mk.t.on('drag', () => { const l = mk.t.getLngLat(); target = [l.lng,l.lat]; draw(); });
-  map.on('style.load', () => { mapReady = true; setTimeout(() => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'),5000); draw(); fit(true); });
+  map.on('style.load', () => { for (const k in PATS) if (!map.hasImage(k)) map.addImage(k,PATS[k],{pixelRatio:2}); mapReady = true; badges(); setTimeout(() => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'),5000); draw(); fit(true); });
   map.on('data', e => { if (!tilesOk && e.tile && (e.sourceId==='esri'||e.sourceId==='lgl')) { tilesOk = true; draw(); } });
   let errN = 0; map.on('error', e => { if (S.layer==='lgl' && e.sourceId==='lgl' && ++errN===6) { toast('LGL-Luftbild lädt nicht, ich nehme Esri'); setLayer('esri'); } });
   map.on('click', e => { const p = [e.lngLat.lng,e.lngLat.lat], h = hole();
     if (setMode) { S.pos[h.key] = {...S.pos[h.key],[setMode]:p}; toast(setMode==='g'?`Grün für ${h.key} gespeichert`:`Abschlag für ${h.key} gespeichert`); setMode = null; save(); draw(); fit(true); return; }
-    if (!spot().g) return; target = target && map.project(target).dist(e.point) < 34 ? null : p; draw(); });
+    if (over) return; target = target && map.project(target).dist(e.point) < 34 ? null : p; draw(); });
 };
-const setLayer = l => { S.layer = l; save(); if (mapReady && !EMBED) map.setLayoutProperty('lgl','visibility',l==='lgl'?'visible':'none'); };
+const setLayer = l => { S.layer = l; save(); if (!mapReady) return; const v = (id,on) => map.getLayer(id) && map.setLayoutProperty(id,'visibility',on?'visible':'none'); for (const id of planIds) v(id,l==='plan'); for (const id of ['esri','s-bu','s-gr']) v(id,l!=='plan'); v('lgl',l==='lgl'); };
+/* Lochnummern am Abschlag, antippen springt zum Loch */
+let bad = {}; const badges = () => { const o = order(); for (const k in bad) bad[k].remove(); bad = {}; o.forEach((x,i) => { const e = mkEl('bdg',x.key); e.onclick = ev => { ev.stopPropagation(); over = false; go(i-S.i); fit(true); }; bad[x.key] = new maplibregl.Marker({element:e}).setLngLat(PL.holes[x.key].t[S.tee]).addTo(map); }); badKey = S.combo+S.tee; };
+let over = false, badKey = '';
 const fit = force => {
-  if (!mapReady || view!=='map') return; const p = player(), s = spot(), k = hole().key+S.tee+(gpsOn?'g':'p'); if (!force && k===lastFit) return; lastFit = k;
+  if (!mapReady || view!=='map') return; $('allBtn').setAttribute('aria-pressed',over); if (over) { const ks = [...new Set(order().map(x => x.L))], P = ks.flatMap(L => [1,2,3,4,5,6,7,8,9].flatMap(n => PL.holes[L+n].line)), b = P.reduce((q,c) => q.extend(c),new maplibregl.LngLatBounds(P[0],P[0])), tall = map.getContainer().clientHeight > map.getContainer().clientWidth, w = (b.getEast()-b.getWest())*.66 > b.getNorth()-b.getSouth(); map.fitBounds(b,{bearing:tall&&w?90:0,pitch:0,padding:{top:28,bottom:24,left:26,right:26},duration:600}); lastFit = ''; return; }
+  const p = player(), s = spot(), k = hole().key+S.tee+(gpsOn?'g':'p'); if (!force && k===lastFit) return; lastFit = k;
   if (!s.g || !p || dist(p,s.g) > 1500) { map.easeTo({center:s.g||[COURSE.lon,COURSE.lat],zoom:s.g?17:15,bearing:0,pitch:d3?60:0,duration:500}); return; }
-  const b = new maplibregl.LngLatBounds(p,p).extend(s.g), top = 150+(parseFloat(getComputedStyle(document.body).getPropertyValue('--st'))||0);
-  map.fitBounds(b,{bearing:bear(p,s.g),pitch:d3?58:0,padding:{top:d3?190:top,bottom:150,left:20,right:20},maxZoom:19,duration:600});
+  const b = new maplibregl.LngLatBounds(p,p).extend(s.g);
+  map.fitBounds(b,{bearing:bear(p,s.g),pitch:d3?58:0,padding:{top:d3?124:64,bottom:150,left:20,right:20},maxZoom:19,duration:600});
 };
 const geoDraw = () => {
   if (!mapReady) return; const f = [], poly = (k,c) => f.push({type:'Feature',properties:{k},geometry:{type:'Polygon',coordinates:[[...c,c[0]]]}}), line = (k,c) => f.push({type:'Feature',properties:{k},geometry:{type:'LineString',coordinates:c}});
   const s = spot(), p = player(), put = (m,c,txt) => { if (!c) { m.remove(); return; } m.setLngLat(c).addTo(map); if (txt!=null) m.getElement().textContent = txt; };
-  if (s.demo) { const br = bear(s.t,s.g), D = dist(s.t,s.g), q = []; for (let k=0;k<=12;k++) q.push(dest(dest(s.t,D*k/12,br),16+5*Math.sin(k),br-90)); for (let k=12;k>=0;k--) q.push(dest(dest(s.t,D*k/12,br),16+4*Math.cos(k*1.3),br+90)); poly('fw',q); poly('bu',[...Array(14)].map((_,k) => dest(dest(dest(s.g,24,br+180),13,br+90),6+(k%3),k*360/14))); }
-  for (const k of ['fw','wa','bu']) for (const c of osm()[k]) poly(k,c);
-  for (const c of osm().gr) poly('gr',c); if (s.demo) poly('gr',s.poly);
-  let ringL = []; if (s.g && p) { const D = dist(p,s.g), back = bear(s.g,p); for (const R of [50,100,150,200]) if (R < D-12 && !target) { line('ri',[...Array(17)].map((_,k) => dest(s.g,R,back-24+k*3))); ringL.push([dest(s.g,R,back-26),R]); } line('li',target ? [p,target,s.g] : [p,s.g]); }
+  if (badKey !== S.combo+S.tee) badges(); for (const k in bad) bad[k].getElement().classList.toggle('cur',k===hole().key); $('v-map').classList.toggle('over',over);
+  for (const x of over ? order() : [hole()]) { const q = spot(x); if (!S.pos[x.key]) line('rt',[q.t,...q.line.slice(1,-1).filter(c => dist(c,q.g) < dist(q.t,q.g)-15),q.g]); }
+  let ringL = []; if (s.g && p && !over) { const D = dist(p,s.g), back = bear(s.g,p); for (const R of [50,100,150,200]) if (R < D-12 && !target) { line('ri',[...Array(17)].map((_,k) => dest(s.g,R,back-24+k*3))); ringL.push([dest(s.g,R,back-26),R]); } line('li',target ? [p,target,s.g] : [p,s.g]); }
   map.getSource('geo').setData({type:'FeatureCollection',features:f});
   mk.ri.forEach((m,k) => put(m,ringL[k]&&ringL[k][0],ringL[k]&&ringL[k][1]));
   put(mk.p,p); mk.p.setDraggable(!gpsOn); put(mk.g,s.g); put(mk.t,target);
   if (target && p && s.g) { put(mk.l1,[(p[0]+target[0])/2,(p[1]+target[1])/2],r0(dist(p,target))+' m'); put(mk.l2,[(s.g[0]+target[0])/2,(s.g[1]+target[1])/2],r0(dist(s.g,target))+' m'); } else { put(mk.l1); put(mk.l2); }
 };
 
-/* ---------- OSM-Platzdaten ---------- */
-/* Grundstock, damit der Platz ohne Netz da ist: Bahnen (Linie:Grün), Bunker (Mitte+Radius), Wasser. Je 3 Buchstaben = eine Zahl, 1e-5 Grad ab 48.76/9.66.
-   Daten © OpenStreetMap-Mitwirkende (ODbL), Stand Dezember 2026. */
-const BASE_T = 'A1:eivddaesfdetezddej:eyqdepeyydeqezhdeuezoderezudeiezrdeeezideaeyqdedeykdel,A2:ffkddefekdflfcadht:,A3:foedebfvhdiwgdrdja:gdcdjigdidjjgdvdjggehdjbgemdivgejdirgdodisgcxdiygctdje,A4:hjedkbhczdlmgvfdlggfvdjb:,A5:hlkdihgzrdjigttdiugrodhj:gsddhygrtdhwgrjdhngqudhcgqzdgygrpdgygrtdhegsfdhngsldhr,A6:gpkdihglddimgizdhu:gjrdijgjediegijdhsgildhhgirdhfgjcdhlgjjdhugjrdhwgkgdif,A7:ghjdiqfwqdfifrsdcafradam:fredbafqvdayfqpdarfqpdaffqtdaafrkdacfrldajfrpdasfrodaw,A8:fmtcxrfjdcqrfdncpd:fdxcpqfdmcpofddcpjfczcoyfddcotfdlcoqfeacoxfeicpdfelcpk,A9:feocrbejwcqpeefcue:eegcuseeocupeewcuieexcubeewctweecctredrctyedocuhedpcuo,B1:fbfctpeukcslenrcteehccuq:,B2:evscvoffscwtflccza:fkhczdfkqczgfkzczjflhczjflpczdflncyxflbcyqfkkcyqfkbcyx,B3:fpscxwfqfcsa:fpwcsqfpqcsifpucryfqgcrqfqycrrfrecrwfrbcsbfqrcscfqkcsj,B4:fsgcrffwmcxbgnidev:gnddemgnkdengnxdesgnvdezgnldfcgnedfagmpdewgmldeqgmqdel,B5:gnqdbegxddfnhcidheheddgw:hdedhhhdndhihdxdhdhekdgzhevdgwhesdgohdzdgphdndguhdbdgz,B6:gzudhlguidgogrcdfl:gqtdfogqydfrgrodfwgrzdfqgrwdfkgrsdfhgrfdfdgqsdezgqkdfe,B7:futcyyfxtdapgfndebglkdfx:,B8:fmldbgfgsdbqfdldap:fdddatfdmdbefeddbffeqdbdfesdaufdvdanfdpdadfdgczzfcvdae,B9:fbzdederlcwkeizcwf:eiicwpeimcwqejbcwlejrcwiejvcweejocvxeiwcvweiocwaeidcwi,C1:dipcxjdqpcyu:,C2:dmcczqdgddeddbcdem:daodexdaydexdbldetdbwdepdccdejdbrdeedbhdebdatdegdamdeo,C3:cvtdbocfzdcebwtddd:bwdddjbwiddmbwxddobxlddhbxtddcbxndcxbwydcubwkdctbvzddb,C4:criddicjpdeobvtdfe:,C5:csgdgjcerdhrbwndhj:bvwdhobwcdhtbwmdhsbxadhsbxmdhjbxfdhdbwvdgxbwhdgybvwdhg,C6:bskdkdbswcyp:bsjcysbskcyvbslczcbsvczebtccyvbtncyqbtjcykbsrcyfbshcyl,C7:cumdafcgdcznbvvdae:,C8:cvpctecstcxk:,C9:dcscqvdnjcssdtgcwu:dsmcwpdsscwudswcxbdticxgdtucxadttcwrdthcwldszcwgdsncwg#efhcumiekhcrzffagcudieupctfhehncstiertctfjetgctmkejecrundskcpzehildkkgfibcrsffcwcpnfdkvcnyfdkucoufdzccrpfeioczqgdxvcrwgdzwcpugfhlcriecukczlhctodargeftcwofbxkdgvfdpvcqfgelbcxtgbtlczbfeyhdebhcotdcuhdtccwchcfccywkdcwdesgeyhdexffkbczogbxbdhyhdclddvfbxiddqjdsccwsichicyqmfzfdbfhgrqdgqfdjtcxghgbndjmfhendkqhcpeddygfkkcyiigltddrifepcowhgskdhfibxldcpfbseczdhfyndihjekvcvogfedcpwhgcsdbvifvwcytibztdcxifekdagjfgkdbdgcqcdachhcydgqiggzdcrkfhtcxtkfqscspifxfcznhcjdcymkgdcdimihcodkxkgbacztjgafcxqkgubdidjftvdhhjgkhdhqmfwzdhymffxdcnifxhdeirfsjdazqdrkcqgedrkcoredykcpledsacoaeefkcxnecuictgi#eszczteslczmertczbericytergcyperxcymeslcynesqcypesncyteslcywesuczeetbczhethczmethczr_eipcxfeimcwzeivcwrejjcwnektcwnelucwlemhcwjenbcwlengcwtenccwwemhcxcelgcxeekrcxdejkcxg_fcpdfifckdfdfcjdetfcwdeifcrddzfcdddofchdcxfcudcifdidcffecdcifelddcfeuddvfecdeufdkdfk_ewwcxcewfcwbewucvtexncvjexwcvteypcwfezlcvzezicvlezucuyfaycvffbtcwhfascxgezacxcexrcxj_drmcpgdrucphdrvcpddrqcpcdrjcpddrkcpg';
-const BASE = (() => { const n = (s,i) => (s.charCodeAt(i)-97)*676+(s.charCodeAt(i+1)-97)*26+s.charCodeAt(i+2)-97, pts = s => { const o = []; for (let i=0;i+5<s.length;i+=6) o.push([9.66+n(s,i)/1e5,48.76+n(s,i+3)/1e5]); return o; }, [H,B,W] = BASE_T.split('#'), o = {v:2,t:0,fw:[],gr:[],bu:[],wa:W.split('_').map(pts),holes:{}};
-  for (const x of H.split(',')) { const [k,l,g] = x.split(':'), line = pts(l), poly = g ? pts(g) : null; if (poly && !o.gr.some(c => c[0][0]===poly[0][0] && c[0][1]===poly[0][1])) o.gr.push(poly); o.holes[k] = {t:line[0],g:poly?mean(poly):line.at(-1),poly,line}; }
-  for (let i=0;i+6<B.length;i+=7) { const c = [9.66+n(B,i)/1e5,48.76+n(B,i+3)/1e5], R = B.charCodeAt(i+6)-97; o.bu.push([...Array(12)].map((_,k) => dest(c,R,k*30))); } return o; })();
-const osm = () => S.osm && S.osm.v===2 ? S.osm : BASE;
-const loadOsm = async force => {
-  if (EMBED || (S.osm && S.osm.v===2 && !force && Date.now()-S.osm.t < 30*864e5)) return;
-  const q = `[out:json][timeout:25];(way[golf](48.768,9.662,48.795,9.715);way[natural=water](48.768,9.662,48.795,9.715););out geom;`;
-  let j; for (const u of ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter']) { try { const r = await fetch(u+'?data='+encodeURIComponent(q)); if (r.ok) { j = await r.json(); break; } } catch {} }
-  if (!j) { if (force) toast('Server überlastet, die eingebauten Platzdaten bleiben aktiv'); return; }
-  const neu = parseOsm(j.elements||[]); if (Object.keys(neu.holes).length < 20) { if (force) toast('Antwort unvollständig, ich behalte die eingebauten Daten'); return; } S.osm = neu; save(); draw(); fit(true); if (force) toast(`${Object.keys(S.osm.holes).length} von 27 Bahnen gefunden`);
-};
-const parseOsm = els => {
-  const o = {v:2,t:Date.now(),fw:[],wa:[],bu:[],gr:[],holes:{}}, lines = [];
-  for (const e of els) { if (!e.geometry) continue; const g = e.geometry.map(p => [p.lon,p.lat]), t = e.tags||{}, shut = g.length>3 && g[0][0]===g.at(-1)[0] && g[0][1]===g.at(-1)[1], k = t.golf;
-    if (k==='hole' && g.length>1) { let L=0; for (let i=1;i<g.length;i++) L += dist(g[i-1],g[i]); lines.push({g,L,ref:parseInt(t.ref),par:+t.par||0,name:[t.ref,t.name,t['golf:course:name'],t['golf:course'],t.description].join(' ')}); }
-    else if (shut) { const c = g.slice(0,-1); if (k==='green') o.gr.push(c); else if (k==='bunker') o.bu.push(c); else if (k==='fairway') o.fw.push(c); else if (/water/.test(k||'') || t.natural==='water') o.wa.push(c); } }
-  const near = p => { let b=null,m=20; for (const c of o.gr) { const d = dist(p,mean(c)); if (d<m) { m=d; b=c; } } return [b,m]; };
-  const cost = (l,L,n) => { const ex = /^\s*(\d)\s*([ABC])\s/.exec(l.name+' '); if (ex) return ex[2]===L ? -500 : 999; const c = COURSE.loops[L], nm = l.name.toLowerCase(); if (c.name && nm.includes(c.name.toLowerCase())) return 0; const others = Object.values(COURSE.loops).some(x => nm.includes(x.name.toLowerCase())); let v = Math.min(Math.abs(l.L-c.len.w[n]),Math.abs(l.L-c.len.g[n])) + (l.par && l.par!==c.par[n] ? 90 : 0) + (others?400:0);
-    if (new RegExp('\\b'+L+'\\s*-?\\d?\\b').test(l.name)) v -= 60; if (l.ref>9) v += L==='B'?-30:60; const w = mean(l.g)[0] < 9.685; v += (w===(L==='C')) ? 0 : 35; return v; };
-  for (let n=0;n<9;n++) { const cand = lines.filter(l => l.ref && (l.ref-1)%9===n), pairs = []; for (const l of cand) for (const L of 'ABC') pairs.push([cost(l,L,n),l,L]); pairs.sort((a,b) => a[0]-b[0]); const uL={}, ul=new Set();
-    for (const [c,l,L] of pairs) { if (c>150||uL[L]||ul.has(l)) continue; uL[L]=1; ul.add(l); let g = l.g, [a,da] = near(g.at(-1)), [b,db] = near(g[0]); if (!a && b || (a&&b&&db+15<da)) { g = [...g].reverse(); a = b; } o.holes[L+(n+1)] = {t:g[0],g:a?mean(a):g.at(-1),poly:a,line:g}; } }
-  return o;
-};
+/* ---------- Platzdaten (platz.js, aus OpenStreetMap) ---------- */
+const dec = c => { let x=0,y=0; const o=[]; for (let i=0;i<c.length;i+=2) { x+=c[i]; y+=c[i+1]; o.push([9.66+x/1e6,48.76+y/1e6]); } return o; };
+const PL = (() => { const o = {holes:{},tr:[]}; for (const k of ['course','fw','gr','te','bu','wa','wo','bl','ra','rd','pa','st']) o[k] = PLATZ[k].map(dec); for (let i=0;i<PLATZ.tr.length;i+=3) o.tr.push([9.66+PLATZ.tr[i]/1e6,48.76+PLATZ.tr[i+1]/1e6,PLATZ.tr[i+2]/10]);
+  for (const k in PLATZ.ho) { const q = PLATZ.ho[k], line = dec(q.l), poly = o.gr[q.g], g = mean(poly), t = {}; for (const c in TEES) t[c] = q.t[c] ? dec(q.t[c])[0] : along([...line.slice(0,-1),g],COURSE.loops[k[0]].len[c][k[1]-1]); o.holes[k] = {t,g,poly,line}; } return o; })();
 const hazards = () => {
   const p = player(), s = spot(); if (!p||!s.g) return []; const br = bear(p,target||s.g), D = dist(p,s.g), out = [];
-  for (const [k,t] of [['bu','Bunker'],['wa','Wasser']]) for (const c of osm()[k]) { const a = dens(c).map(q => { const d = dist(p,q), w = (bear(p,q)-br)*rad; return [d*Math.cos(w),d*Math.sin(w),d]; }).filter(v => v[0]>5 && Math.abs(v[1])<32 && v[0]<D+30); if (a.length) { const x = mean(a.map(v=>[v[1],0]))[0]; out.push({t,f:Math.min(...a.map(v=>v[2])),b:Math.max(...a.map(v=>v[2])),s:x>7?'rechts':x<-7?'links':'in der Linie'}); } }
+  for (const [k,t] of [['bu','Bunker'],['wa','Wasser']]) for (const c of PL[k]) { const a = dens(c).map(q => { const d = dist(p,q), w = (bear(p,q)-br)*rad; return [d*Math.cos(w),d*Math.sin(w),d]; }).filter(v => v[0]>5 && Math.abs(v[1])<32 && v[0]<D+30); if (a.length) { const x = mean(a.map(v=>[v[1],0]))[0]; out.push({t,f:Math.min(...a.map(v=>v[2])),b:Math.max(...a.map(v=>v[2])),s:x>7?'rechts':x<-7?'links':'in der Linie'}); } }
   return out.sort((a,b) => a.f-b.f);
 };
 
@@ -211,7 +208,7 @@ const draw = () => {
   const h = hole(), R = ranges(), r = calc(), s = spot();
   $('holeBtn').innerHTML = `<b>${h.key}</b><span>Par ${h.par} · HCP ${h.si}<br>${h.len} m ab ${TEES[S.tee]}</span>`;
   const far = R && R.mid > 1500;
-  $('plate').innerHTML = meas ? `<small>Fahne per Foto</small><span class="n big">${r0(meas.d)}</span><small>± ${r0(meas.s)} m · GPS Mitte ${R&&!far?r0(R.mid):'–'}</small>` : `<small>Grünmitte${s.demo?' (Demo)':''}</small><span class="n big">${!R?'–':far?(R.mid/1000).toFixed(R.mid>99500?0:1):r0(R.mid)}</span>${far?'<small>km bis zum Grün</small>':`<div class="fb n"><span><small>Anfang</small>${R&&R.front?r0(R.front):'–'}</span><span><small>Ende</small>${R&&R.back?r0(R.back):'–'}</span></div>`}${gpsOn&&gps?`<small>GPS ± ${r0(gps.a)} m</small>`:''}`;
+  $('plate').innerHTML = meas ? `<small>Fahne per Foto</small><span class="n big">${r0(meas.d)}</span><small>± ${r0(meas.s)} m · GPS Mitte ${R&&!far?r0(R.mid):'–'}</small>` : `<small>Grünmitte</small><span class="n big">${!R?'–':far?(R.mid/1000).toFixed(R.mid>99500?0:1):r0(R.mid)}</span>${far?'<small>km bis zum Grün</small>':`<div class="fb n"><span><small>Anfang</small>${R&&R.front?r0(R.front):'–'}</span><span><small>Ende</small>${R&&R.back?r0(R.back):'–'}</span></div>`}${gpsOn&&gps?`<small>GPS ± ${r0(gps.a)} m</small>`:''}`;
   $('wind').innerHTML = rose(r ? r.br : 0); $('gpsBtn').setAttribute('aria-pressed',gpsOn); $('dBtn').setAttribute('aria-pressed',d3); $('dBtn').style.display = EMBED?'none':''; 
   const m = $('msg'); m.classList.toggle('on',!!setMode || (!s.g && !EMBED));
   m.innerHTML = setMode ? `Tippe auf die Karte: ${setMode==='g'?'Mitte vom Grün':'Abschlag'} ${h.key}.<div class="row"><button class="btn lt" data-a="cancel">Abbrechen</button></div>` : `Die Lage von Bahn ${h.key} fehlt noch. Markiere das Grün einmal, dann bleibt es gespeichert.<div class="row"><button class="btn" data-a="setg">Grün markieren</button><button class="btn lt" data-a="here">Ich stehe drauf</button></div>`;
@@ -257,7 +254,7 @@ const drawScore = () => {
   ${S.hist.length?`<section><h3>Frühere Runden</h3>${S.hist.map((r,k) => `<div class="hz"><span>${esc(r.date)} · ${esc([...r.combo].join(' + '))}<br><span class="mute">${esc(r.txt)}</span></span><b>${esc(r.s)}</b><button class="mute" data-del="${k}" style="min-height:44px">Löschen</button></div>`).join('')}</section>`:''}`;
 };
 const archive = () => { const t = stats(0); if (t.n) S.hist.unshift({date:new Date().toLocaleDateString('de-DE'),combo:S.combo,s:String(t.s),txt:S.players.map((p,i) => { const q = stats(i); return `${p.name}: ${q.s} (${rel(q.s-q.par)}), ${q.pts} Pkt.`; }).join(' · ')}); S.sc = S.players.map(() => ({})); S.putts = {}; };
-const go = d => { const n = order().length; S.i = (S.i+d+n)%n; target = null; meas = null; photo = {}; setMode = null; save(); draw(); fit(); if (view==='score') drawScore(); };
+const go = d => { over = false; const n = order().length; S.i = (S.i+d+n)%n; target = null; meas = null; photo = {}; setMode = null; save(); draw(); fit(); if (view==='score') drawScore(); };
 $('score').addEventListener('click', e => { const b = e.target.closest('button,tr[data-i]'); if (!b) return; const d = b.dataset, h = hole();
   if (d.s) { const [i,v] = d.s.split(','), st = +v; if (i==='p') S.putts[h.key] = clamp((S.putts[h.key]??(st>0?1:3))+st,0,9); else { const m = S.sc[i] ||= {}; if (!m[h.key]) m[h.key] = h.par; else { m[h.key]+=st; if (m[h.key]<1) delete m[h.key]; } } }
   else if (d.i!=null) { go(+d.i-S.i); $('v-score').scrollTop = 0; return; } else if (d.a==='prev') return go(-1); else if (d.a==='next') return go(1);
@@ -331,7 +328,7 @@ const showPhoto = p => {
   vDraw();
 };
 const zoomChips = p => p.src!=='cam' ? '' : `<div class="chips" aria-label="Zoomstufe">${[[13,'0,5×'],[26,'1×'],[52,'2×']].map(([f,t]) => `<button data-f="${f}" aria-pressed="${Math.abs(p.f35-f)<2}">${t}</button>`).join('')}</div><p class="mute">${p.exif?`Aus dem Foto gelesen: ${p.f35} mm`:'Zoomstufe wählen, mit der du fotografiert hast'}</p>`;
-const resHtml = () => { if (!C.d) return `<p class="mute">${C.mode==='one'?'Zoomen mit zwei Fingern.':C.ph.length===2&&V.h.length===2?'Die beiden Fotos zeigen kaum Unterschied. Geh weiter zur Seite.':''}</p>`; const R = ranges(), off = R && !C.demo && !spot().demo && R.mid<600 && Math.abs(R.mid-C.d)>Math.max(22,C.s*2.5); return `<div class="res"><span class="n">${C.d<100?C.d.toFixed(1).replace('.',','):r0(C.d)}</span><span class="pm">Meter ± ${Math.max(1,r0(C.s))}<br>${C.fused?'beide Methoden kombiniert':C.demo?'Übungsbild, echt sind 142 m':C.mode==='one'?'über die Fahnenhöhe':'über zwei Standorte'}</span></div>${off?`<p style="color:light-dark(#a62200,#ff9a80);font-size:15px">Laut Karte sind es bis zur Grünmitte ${r0(R.mid)} m. Prüf die Markierungen und die Zoomstufe.</p>`:''}`; };
+const resHtml = () => { if (!C.d) return `<p class="mute">${C.mode==='one'?'Zoomen mit zwei Fingern.':C.ph.length===2&&V.h.length===2?'Die beiden Fotos zeigen kaum Unterschied. Geh weiter zur Seite.':''}</p>`; const R = ranges(), off = R && !C.demo && R.mid<600 && Math.abs(R.mid-C.d)>Math.max(22,C.s*2.5); return `<div class="res"><span class="n">${C.d<100?C.d.toFixed(1).replace('.',','):r0(C.d)}</span><span class="pm">Meter ± ${Math.max(1,r0(C.s))}<br>${C.fused?'beide Methoden kombiniert':C.demo?'Übungsbild, echt sind 142 m':C.mode==='one'?'über die Fahnenhöhe':'über zwei Standorte'}</span></div>${off?`<p style="color:light-dark(#a62200,#ff9a80);font-size:15px">Laut Karte sind es bis zur Grünmitte ${r0(R.mid)} m. Prüf die Markierungen und die Zoomstufe.</p>`:''}`; };
 const doneRow = () => `<div class="row"><button class="btn red" data-a="use" ${C.d?'':'disabled'}>Übernehmen</button><button class="btn lt" data-a="again">Neu messen</button></div>`;
 const botOne = () => { const p = C.ph[0]; $('cbot').innerHTML = `<div id="resBox">${resHtml()}</div>${zoomChips(p)}${doneRow()}${C.demo?'':`<details><summary style="min-height:36px">Kamera eichen</summary><p class="mute">Kennst du die echte Entfernung, zum Beispiel an der 100-m-Marke der Range? Trag sie ein, dann misst die App künftig genauer.</p><div class="row" style="margin-top:8px"><input id="calD" type="number" inputmode="decimal" placeholder="Echte Meter" style="flex:1 1 120px;width:auto"><button class="btn lt" data-a="cal">Eichen</button></div></details>`}`; };
 const botTwo = () => { const p = C.ph.at(-1);
@@ -373,17 +370,20 @@ $('flagH').onchange = e => { S.flagH = clamp(num(e.target.value)||2.13,1,4); e.t
 const show = v => { if (view==='cam' && v!=='cam') closeCam(); view = v; for (const k of ['map','cam','club','score']) { $('v-'+k).classList.toggle('on',k===v); const b = $('n-'+k); k===v ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current'); } if (v==='club') buildClub(); if (v==='score') drawScore(); if (v==='cam') closeCam(); if (v==='map' && map) map.resize(); draw(); if (v==='map') fit(); if (v!=='map'&&v!=='cam') $('v-'+v).scrollTop = 0; };
 document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); };
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1); $('rec').onclick = () => show('club'); $('wind').onclick = () => { show('club'); $('comp').scrollIntoView({block:'center'}); };
+$('allBtn').onclick = () => { over = !over; target = null; draw(); fit(true); };
 $('gpsBtn').onclick = () => setGps(!gpsOn);
 $('dBtn').onclick = () => { if (!mapReady) return; d3 = !d3; lastFit = ''; map.stop(); map.setTerrain(d3?{source:'dem',exaggeration:1.2}:null); draw(); if (d3) { toast('Gelände lädt …'); map.once('idle',() => { if (d3) { fit(true); } }); } else fit(true); };
-$('plate').onclick = () => { if (meas) { meas = null; draw(); } fit(true); };
+$('plate').onclick = () => { over = false; if (meas) { meas = null; draw(); } fit(true); };
 dlg.addEventListener('click', e => { if (e.target===dlg) dlg.close(); });
 $('hazBtn').onclick = () => { const H = hazards(); dlg.innerHTML = `<h3>Hindernisse auf ${hole().key}</h3>${H.length ? H.map(x => `<div class="hz"><span>${x.t}<br><span class="mute">${x.s}</span></span><span class="mute">bis davor<br><b>${r0(x.f)} m</b></span><span class="mute">drüber ab<br><b>${r0(x.b)} m</b></span></div>`).join('') : `<p class="mute">In der Spiellinie ist kein Bunker und kein Wasser eingetragen. Das heißt nicht sicher, dass dort keins ist.</p>`}<button class="btn lt" data-a="close">Schließen</button>`; dlg.showModal(); };
+const LEGEND = (() => { const u = k => { const c = document.createElement('canvas'), d = PATS[k]; c.width = c.height = d.width; c.getContext('2d').putImageData(d,0,0); return `url(${c.toDataURL()}) 0 0/${d.width/2}px`; };
+  return `<p class="mute">Legende</p><div class="leg">${[['Rough',`${u('dots')},#1f4b39`],['Fairway',`${u('hatch')},#2f6a4c`],['Grün','#8fce86'],['Abschlag','#2f6a4c;border-radius:2px'],['Bunker',CR],['Wasser',`${u('waves')},#1d5a6e`],['Bäume','radial-gradient(circle,#2b6647 46%,'+CR+' 50%,#1f4b39 60%)']].map(([n,b]) => `<span><i style="background:${b}"></i>${n}</span>`).join('')}</div>`; })();
 $('holeBtn').onclick = () => { const o = order(); dlg.innerHTML = [...S.combo].map((L,k) => `<div><p class="mute" style="margin-bottom:6px">${L} ${COURSE.loops[L].name}</p><div class="grid9">${o.slice(k*9,k*9+9).map((h,n) => `<button data-i="${k*9+n}" aria-pressed="${k*9+n===S.i}">${n+1}</button>`).join('')}</div></div>`).join('')+
   `<p class="mute">Schleifen</p><div class="chips">${['AB','BC','CA','A','B','C'].map(c => `<button data-combo="${c}" aria-pressed="${c===S.combo}">${[...c].join(' + ')}</button>`).join('')}</div><p class="mute">Abschlag</p><div class="chips">${Object.entries(TEES).map(([k,v]) => `<button data-tee="${k}" aria-pressed="${k===S.tee}">${v}</button>`).join('')}</div>`+
-  (EMBED ? '' : `<p class="mute">Karte für ${hole().key}</p><div class="chips"><button data-a="setg">Grün versetzen</button><button data-a="sett">Abschlag versetzen</button><button data-a="reset">Zurücksetzen</button></div><div class="chips"><button data-layer="esri" aria-pressed="${S.layer==='esri'}">Luftbild Esri</button><button data-layer="lgl" aria-pressed="${S.layer==='lgl'}">Luftbild LGL 20 cm</button><button data-a="osm">Platzdaten neu laden</button></div>`)+`<div class="row"><button class="btn red" data-a="new">Neue Runde</button><button class="btn lt" data-a="close">Schließen</button></div>`; dlg.showModal(); };
+  (EMBED ? '' : `<p class="mute">Karte für ${hole().key}</p><div class="chips"><button data-a="setg">Grün versetzen</button><button data-a="sett">Abschlag versetzen</button><button data-a="reset">Zurücksetzen</button></div><p class="mute">Kartenstil</p><div class="chips">${[['plan','Gezeichnet'],['lgl','Luftbild'],['esri','Luftbild Esri']].map(([k,n]) => `<button data-layer="${k}" aria-pressed="${S.layer===k}">${n}</button>`).join('')}</div>`)+LEGEND+`<div class="row"><button class="btn red" data-a="new">Neue Runde</button><button class="btn lt" data-a="close">Schließen</button></div>`; dlg.showModal(); };
 document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.closest('#score,#cbot,#start')) return; const d = b.dataset, h = hole();
   if (d.a==='close') dlg.close(); else if (d.a==='new') { dlg.close(); openStart(1); } else if (d.i!=null) { dlg.close(); go(+d.i-S.i); } else if (d.combo) { S.combo = d.combo; S.i = 0; save(); go(0); dlg.close(); } else if (d.tee) { S.tee = d.tee; plan = {}; save(); dlg.close(); draw(); fit(); } else if (d.layer) { setLayer(d.layer); dlg.close(); }
-  else if (d.a==='setg'||d.a==='sett') { setMode = d.a==='setg'?'g':'t'; dlg.close(); draw(); } else if (d.a==='cancel') { setMode = null; draw(); } else if (d.a==='reset') { delete S.pos[h.key]; plan = {}; save(); dlg.close(); draw(); fit(true); } else if (d.a==='osm') { dlg.close(); loadOsm(true); }
+  else if (d.a==='setg'||d.a==='sett') { setMode = d.a==='setg'?'g':'t'; dlg.close(); draw(); } else if (d.a==='cancel') { setMode = null; draw(); } else if (d.a==='reset') { delete S.pos[h.key]; plan = {}; save(); dlg.close(); draw(); fit(true); }
   else if (d.a==='here') { if (gpsOn&&gps) { if (gps.a>12) return toast(`GPS noch zu ungenau (± ${r0(gps.a)} m)`); S.pos[h.key] = {...S.pos[h.key],g:gps.p}; save(); draw(); fit(true); toast('Grün gespeichert'); } else { setGps(true); toast('GPS startet. Tippe gleich nochmal.'); } }
   else if (d.a==='gps') setGps(true); else if (d.a==='shot') { shotStart = gps.p; shotDraw(); } else if (d.a==='shotX') { shotStart = null; shotDraw(); }
   else if (d.a==='shotEnd') { const c = $('shotClub').value, m = r0(dist(shotStart,gps.p)); if (m<5) return toast('Du stehst noch am Startpunkt'); (S.shots[c] ||= []).push(m); S.shots[c] = S.shots[c].slice(-20); shotStart = null; save(); buildClub(); toast(m+' m gespeichert'); } });
@@ -404,7 +404,7 @@ const planOf = h => { const bag = CLUBS.filter(has).sort((x,y) => carry(y)-carry
     if (rem<=top+6) c = b.reduce((x,y) => Math.abs(carry(y)-rem)<Math.abs(carry(x)-rem)?y:x); else { c = b[0]; const left = rem-top; if (h.par>3 && left>25 && left<min*.8) c = b.reduce((x,y) => Math.abs(rem-carry(y)-min*1.15)<Math.abs(rem-carry(x)-min*1.15)?y:x); }
     const part = carry(c)>rem*1.12; out.push({c,m:r0(Math.min(carry(c),rem)),part}); rem -= carry(c); } out.chip = rem>6 ? r0(rem) : 0; return out; };
 const noteHtml = h => (NOTES[h.key]||[]).map(([t,q]) => `<p>${t} <span class="mute">(${q})</span></p>`).join('');
-const profile = h => { const s = spot(h); if (EMBED || s.demo || !s.g || !s.t) return ''; const ln = s.line && !S.pos[h.key] ? s.line : [s.t,s.g], seg = []; let L = 0; for (let i=1;i<ln.length;i++) { const d = dist(ln[i-1],ln[i]); seg.push([L,d,ln[i-1],ln[i]]); L += d; }
+const profile = h => { const s = spot(h); if (EMBED || !s.g || !s.t) return ''; const ln = S.pos[h.key] ? [s.t,s.g] : [s.t,...s.line.slice(1,-1).filter(q => dist(q,s.g) < dist(s.t,s.g)-15),s.g], seg = []; let L = 0; for (let i=1;i<ln.length;i++) { const d = dist(ln[i-1],ln[i]); seg.push([L,d,ln[i-1],ln[i]]); L += d; }
   const P = [...Array(33)].map((_,k) => { const at = L*k/32, g = seg.find(q => at<=q[0]+q[1]+.01)||seg.at(-1), f = clamp((at-g[0])/g[1],0,1); return elev([g[2][0]+(g[3][0]-g[2][0])*f,g[2][1]+(g[3][1]-g[2][1])*f]); }); if (P.some(v => v==null)) return '<p class="mute">Höhenprofil lädt …</p>';
   const lo = Math.min(...P), hi = Math.max(...P,lo+12), X = k => 10+k*10, Y = v => 84-(v-lo)/(hi-lo)*52, dh = P[32]-P[0], pts = P.map((v,k) => X(k)+' '+Y(v).toFixed(1)).join('L');
   return `<svg viewBox="0 0 340 112" style="width:100%;display:block" role="img" aria-label="Höhenprofil vom Abschlag zum Grün"><path d="M${pts}L330 96L10 96Z" fill="#57a867"/><path d="M${pts}" fill="none" stroke="#1a4a3a" stroke-width="3"/><circle cx="10" cy="${Y(P[0])}" r="5" fill="#1d74ff"/><path d="M330 ${Y(P[32])}v-26l-15 6 15 6" fill="#ff4b26" stroke="#ff4b26" stroke-width="2"/><g font-family="BC,sans-serif" font-weight="600" font-size="14" fill="currentColor"><text x="10" y="110">Abschlag</text><text x="330" y="110" text-anchor="end">Grün</text></g></svg><p><b>${Math.abs(dh)<2?'Etwa eben':`${r0(Math.abs(dh))} m ${dh>0?'bergauf':'bergab'}`}</b> <span class="mute">vom Abschlag zum Grün, grob aus dem Geländemodell</span></p>`; };
@@ -460,9 +460,9 @@ $('bagBtn').onclick = () => openStart(2,true);
 
 /* ---------- Start ---------- */
 $('flagH').value = S.flagH;
-loadWx(); initMap(); draw(); loadOsm(); if (Date.now()-S.started > 432e5) openStart(1); setInterval(() => loadWx(),3e5);
+loadWx(); initMap(); draw(); if (Date.now()-S.started > 432e5) openStart(1); setInterval(() => loadWx(),3e5);
 addEventListener('resize', () => { if (V.img) { vSize(); vDraw(); } });
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(), view==='cam' && !V.img && closeCam(); else loadWx(); });
 if (!EMBED && location.protocol==='https:') { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; const a = document.createElement('link'); a.rel = 'apple-touch-icon'; a.href = 'icon.png'; document.head.append(l,a); navigator.serviceWorker?.register('sw.js').catch(()=>{}); }
-window.__t = {map:()=>map,parseOsm,hazards,state:()=>({S,meas,C,V}),ranges,calc,player,spot};
+window.__t = {map:()=>map,PL,fit,hazards,state:()=>({S,meas,C,V}),ranges,calc,player,spot};
 }

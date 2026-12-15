@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Hetzenhof Caddie</title>
-<meta name="claude:search" content="Golf-Caddie fürs Handy, eingerichtet für den Golfclub Hetzenhof. Zeigt Entfernungen zum Grün auf einer drehbaren Karte, misst die Fahne per Foto oder mit zwei Bildern, rechnet Wind und Höhe ein und schlägt einen Schläger vor. Fragt zum Start nach Schleife, Startloch und Schlägern, gibt Infos zu jeder Bahn und führt die Scorekarte für bis zu vier Spieler. Tannengrün mit signalroter Fahne; auch bekannt als Golf-GPS, Rangefinder oder Birdiebook.">
+<meta name="claude:search" content="Golf-Caddie fürs Handy, eingerichtet für den Golfclub Hetzenhof. Zeigt Entfernungen zum Grün auf einer gezeichneten, drehbaren Platzkarte, misst die Fahne per Foto oder mit zwei Bildern, rechnet Wind und Höhe ein und schlägt einen Schläger vor. Fragt zum Start nach Schleife, Startloch und Schlägern, gibt Infos zu jeder Bahn und führt die Scorekarte für bis zu vier Spieler. Tannengrün mit signalroter Fahne; auch bekannt als Golf-GPS, Rangefinder oder Birdiebook.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -42,7 +42,7 @@ section{padding:20px 0;border-top:1px solid var(--line)}section>*+*{margin-top:1
 <div id="main">
 
 <style>
-#map{position:absolute;inset:0;background:#2d6b47}
+#map{position:absolute;inset:calc(66px + var(--st)) 0 0;background:#143127}.bdg{min-width:27px;height:27px;border-radius:14px;padding:0 5px;background:#f3ecd6;color:#17392d;font:700 16px/27px BC;text-align:center;cursor:pointer;z-index:1}.bdg.cur{display:none}.over .bdg.cur{display:block;background:var(--flag);z-index:3}.over .mk:not(.flag),.over .plate,.over #rec,.over #infoBtn,.over #hazBtn,.over #dBtn,.over #gpsBtn{display:none!important}
 .top{position:absolute;inset:0 0 auto;padding:calc(8px + var(--st)) 10px 10px;background:var(--pine);color:var(--onpine);display:grid;grid-template-columns:46px 1fr 46px;align-items:center;z-index:3}
 .top>button:not(#holeBtn){height:46px;border-radius:50%;font-size:32px;line-height:1;background:var(--pine2)}
 #holeBtn{height:48px;border-radius:12px;font-size:15px;line-height:1.2;background:none;display:flex;justify-content:center;align-items:center;gap:12px;font-size:15px}#holeBtn b{font:700 38px/1 BC}#holeBtn span{text-align:left;line-height:1.2}
@@ -62,7 +62,7 @@ section{padding:20px 0;border-top:1px solid var(--line)}section>*+*{margin-top:1
  <div id="map"></div>
  <div class="top"><button id="prev" aria-label="Vorheriges Loch">‹</button><button id="holeBtn" aria-label="Loch wählen"></button><button id="next" aria-label="Nächstes Loch">›</button></div>
  <div class="plate" id="plate" aria-live="polite"></div>
- <div class="tools"><button id="wind" aria-label="Wind und Kompass"></button><button class="t" id="gpsBtn" aria-pressed="false">GPS</button><button class="t" id="infoBtn">Loch-Info</button><button class="t" id="dBtn" aria-pressed="false">3D</button><button class="t" id="hazBtn">Hindernisse</button></div>
+ <div class="tools"><button id="wind" aria-label="Wind und Kompass"></button><button class="t" id="gpsBtn" aria-pressed="false">GPS</button><button class="t" id="allBtn" aria-pressed="false">Übersicht</button><button class="t" id="infoBtn">Loch-Info</button><button class="t" id="dBtn" aria-pressed="false">3D</button><button class="t" id="hazBtn">Hindernisse</button></div>
  <div id="msg"></div>
  <button id="rec"></button>
 </div>
@@ -129,6 +129,7 @@ nav button{min-height:52px;font-size:14px;font-weight:600;color:var(--soft);disp
 nav button#n-cam,nav button#n-cam[aria-current=page]{background:var(--flag);color:#210700}
 dialog{border:0;border-radius:18px 18px 0 0;background:var(--bg);color:var(--ink);width:100%;max-width:640px;margin:auto auto 0;padding:18px 16px calc(18px + var(--sb));max-height:82%;overflow-y:auto}dialog::backdrop{background:#06150f99}dialog>*+*{margin-top:12px}
 .grid9{display:grid;grid-template-columns:repeat(9,1fr);gap:5px}.grid9 button{height:46px;border-radius:8px;background:var(--field);font:700 21px BC}.grid9 button[aria-pressed=true]{background:var(--flag);color:#210700}
+.leg{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px;font-size:15px}.leg span{display:flex;align-items:center;gap:8px}.leg i{width:30px;height:30px;flex:none;border-radius:8px;border:1.5px solid #f3ecd6;box-shadow:0 0 0 1px var(--line)}
 .hz{display:grid;grid-template-columns:1fr auto auto;gap:18px;padding:9px 0;border-bottom:1px solid var(--line);align-items:baseline}.hz b{font:700 25px/1 BC}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:100px;background:#06150f;color:#fff;padding:11px 18px;border-radius:24px;font-size:15px;z-index:30;display:none;max-width:88%;text-align:center}
 </style>
@@ -158,6 +159,7 @@ textarea{font:inherit;width:100%;border:1.5px solid var(--line);border-radius:9p
 <div id="start" data-step="1"><div id="stHead"><h1>Hetzenhof Caddie</h1><div><span>Löcher</span><span>Bag</span></div></div><div id="stBody"></div><div id="stFoot"></div></div>
 <dialog id="dlg"></dialog><div id="toast" role="status"></div>
 <script src="lib/maplibre-gl.js"></script>
+<script src="platz.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
