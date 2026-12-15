@@ -23,6 +23,7 @@ const NOTES = {A1:[['Start direkt neben dem Clubhaus und eher harmlos. Gut zum R
 const GEAR = '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M5.5 18.5l2.1-2.1M16.4 7.6l2.1-2.1"/><circle cx="12" cy="12" r="6.4"/></svg>';
 const DIRS = ['N','NO','O','SO','S','SW','W','NW'], DIRL = ['Norden','Nordost','Osten','Südost','Süden','Südwest','Westen','Nordwest'];
 
+const VER = '2026-12-15.7'; /* muss zu version.json passen */
 const EMBED = window.self !== window.top || /claude/.test(location.hostname);
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -513,7 +514,7 @@ const openSet = () => { const h = hole(), top = dlg.open && dlg.dataset.set ? dl
   <div>${tg('sGps','GPS benutzen','Am Platz dein Standort, zu Hause planst du ab dem Abschlag',S.gps)}<button class="btn lt" data-a="gpsinfo" style="width:100%;margin-top:8px">Standort prüfen</button>${tg('sBall','Ball automatisch erkennen','Fragt nach, wenn du nach einem Schlag stehen bleibst',S.autoBall)}${tg('sTour','Turniermodus','Nur reine Entfernungen, ohne Höhe, Wind und Empfehlung. Ob das Handy erlaubt ist, entscheidet die Spielleitung',S.tour)}</div>
   ${LEGEND}<p class="mute">Bahn ${h.key} anpassen</p><div class="chips"><button data-a="setg">Grün versetzen</button><button data-a="sett">Abschlag versetzen</button><button data-a="reset">Zurücksetzen</button></div>
   <p class="mute">Sicherung</p><div class="chips"><button data-a="backup">Daten kopieren</button><button data-a="restore">Daten einfügen</button></div><textarea id="bk" rows="3" style="display:none" placeholder="Sicherung hier einfügen"></textarea>
-  <p class="mute">Kartengrundlage: Platzdaten © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a> (ODbL). Luftbilder © LGL, www.lgl-bw.de, dl-de/by-2-0 und © Esri, Maxar. Höhen: Mapzen/AWS. Wetter: Open-Meteo.</p><button class="btn" data-a="close" style="width:100%">Fertig</button>`; if (!dlg.open) dlg.showModal(); dlg.scrollTop = top; };
+  <p class="mute">Kartengrundlage: Platzdaten © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a> (ODbL). Luftbilder © LGL, www.lgl-bw.de, dl-de/by-2-0 und © Esri, Maxar. Höhen: Mapzen/AWS. Wetter: Open-Meteo.</p><p class="mute">Version ${VER}. Die App aktualisiert sich selbst, sobald du online bist.</p><button class="btn" data-a="close" style="width:100%">Fertig</button>`; if (!dlg.open) dlg.showModal(); dlg.scrollTop = top; };
 dlg.addEventListener('close', () => { if (dlg.dataset.set) { if (view==='score') drawScore(); if (view==='stats') drawStats(); } delete dlg.dataset.set; });
 dlg.addEventListener('change', e => { const i = e.target.id, v = e.target.checked; if (i==='sGps') { S.gps = v; setGps(v,true); } else if (i==='sBall') S.autoBall = v; else if (i==='sTour') S.tour = v; else if (e.target.dataset.shot) { S.tr[hole().key].b[+e.target.dataset.shot].c = e.target.value; } else return; save(); draw(); });
 document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.closest('#score,#cbot,#start,#ball')) return; const d = b.dataset, h = hole();
@@ -603,11 +604,20 @@ st.addEventListener('click', e => { const b = e.target.closest('button'); if (!b
 const stClose = () => { st.classList.remove('on'); draw(); if (view==='map' && map) { map.resize(); fit(true); } };
 $('bagBtn').onclick = () => openStart('bag',true);
 
+/* ---------- Updates ---------- */
+/* Beim Öffnen, beim Zurückkommen und alle 5 Minuten: neue Version holen und in einem ruhigen Moment neu laden. Gespeicherte Daten bleiben. */
+let newVer = null, lastTap = 0; addEventListener('pointerdown', () => lastTap = Date.now(),true);
+const calm = () => !document.hidden && !dlg.open && view!=='cam' && !meas && !setMode && !target && !$('ball').classList.contains('on') && (!$('start').classList.contains('on') || !lastTap) && Date.now()-lastTap > 8000;
+const upApply = async () => { if (!newVer || !calm()) return; const v = newVer; newVer = null; try { const t = JSON.parse(sessionStorage.getItem('upd')||'null'); if (t && t.v===v && Date.now()-t.t<6e5) return; await Promise.all(['./','index.html','app.js','platz.js','sw.js'].map(f => fetch(f,{cache:'reload'}).then(x => { if (!x.ok) throw 0; }))); sessionStorage.setItem('upd',JSON.stringify({v,t:Date.now()})); save(); location.reload(); } catch {} };
+const upCheck = async () => { if (EMBED || location.protocol==='file:') return; try { const x = await fetch('version.json?t='+Date.now(),{cache:'no-store'}); if (x.ok) { const v = (await x.json()).v; newVer = v && v!==VER ? v : null; upApply(); } } catch {} };
+setInterval(upCheck,3e5); setInterval(upApply,3000);
+
 /* ---------- Start ---------- */
 $('flagH').value = S.flagH;
 snapBack(); loadWx(); initMap(); draw(); if (!S.setup || Date.now()-S.started > 432e5) openStart(1); else if (S.gps) setGps(true,true); setInterval(() => loadWx(),3e5);
 addEventListener('resize', () => { if (V.img) { vSize(); vDraw(); } });
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(), view==='cam' && !V.img && closeCam(); else { loadWx(); if (gpsOn) setGps(true,true); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(), view==='cam' && !V.img && closeCam(); else { upCheck(); loadWx(); if (gpsOn) setGps(true,true); } });
+upCheck(); try { const t = JSON.parse(sessionStorage.getItem('upd')||'null'); if (t && t.v===VER && !t.ok) { sessionStorage.setItem('upd',JSON.stringify({...t,ok:1})); toast('App aktualisiert'); } } catch {}
 if (!EMBED && location.protocol==='https:') { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; const a = document.createElement('link'); a.rel = 'apple-touch-icon'; a.href = 'icon.png'; document.head.append(l,a); navigator.serviceWorker?.register('sw.js').catch(()=>{}); }
 window.__t = {G,gpsOk,gpsErr,ideal:(k,t)=>ideal(k,t),dirOf:(...x)=>dirOf(...x),drawStats:()=>drawStats(),setG:(p,ac=4)=>{gpsOn=true;G.st='ok';G.t=Date.now();G.raw={p,a:ac};gps={p,a:ac};ballTick();draw();},tick:()=>{still.t-=9000;ballTick();draw();},openEval,roundNow,mini,map:()=>map,PL,fit,hazards,state:()=>({S,meas,C,V}),ranges,calc,player,spot};
 }
