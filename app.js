@@ -23,7 +23,7 @@ const NOTES = {A1:[['Start direkt neben dem Clubhaus und eher harmlos. Gut zum R
 const GEAR = '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M5.5 18.5l2.1-2.1M16.4 7.6l2.1-2.1"/><circle cx="12" cy="12" r="6.4"/></svg>';
 const DIRS = ['N','NO','O','SO','S','SW','W','NW'], DIRL = ['Norden','Nordost','Osten','Südost','Süden','Südwest','Westen','Nordwest'];
 
-const VER = '2026-12-15.7'; /* muss zu version.json passen */
+const VER = '2026-12-15.8'; /* muss zu version.json passen */
 const EMBED = window.self !== window.top || /claude/.test(location.hostname);
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -32,7 +32,7 @@ const num = v => parseFloat(String(v).replace(',','.'));
 
 /* ---------- Zustand ---------- */
 const KEY = 'hetzenhof-caddie-1';
-let S = {combo:'AB',tee:'g',i:0,players:[{name:'Ich',hcp:28}],sc:[{}],putts:{},inBag:null,lofts:{},own:{},i7:130,notes:{},started:0,flagH:2.13,pos:{},layer:'plan',planV:0,mapMode:'solo',setup:0,gps:true,autoBall:true,tr:{},friends:[],wind:null,tour:false,cal:{live:1,cam:1},stepLen:0.8,shots:{},hist:[]};
+let S = {combo:'AB',tee:'g',i:0,players:[{name:'Ich',hcp:28}],sc:[{}],putts:{},inBag:null,lofts:{},own:{},i7:130,notes:{},started:0,flagH:2.13,pos:{},layer:'plan',planV:0,mapMode:'solo',setup:0,gps:true,autoBall:true,compass:true,mapUp:'hole',tr:{},friends:[],wind:null,tour:false,cal:{live:1,cam:1},stepLen:0.8,shots:{},hist:[]};
 try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) S = {...S,...o}; } catch {}
 if (!S.inBag) { const old = {d:200,w3:185,w5:172,h4:162,i5:150,i6:140,i7:130,i8:120,i9:110,pw:98,gw:84,sw:70,lw:55}; S.inBag = [...SETS.half];
   if (S.bag) { S.inBag = CLUBS.map(c => c[0]).filter(k => S.bag[k]>0); if (S.bag.i7>0) S.i7 = S.bag.i7; for (const k in old) if (S.bag[k]>0 && S.bag[k]!==old[k] && k!=='i7') S.own[k] = S.bag[k]; delete S.bag; } }
@@ -40,7 +40,7 @@ const has = c => S.inBag.includes(c[0]), loft = c => S.lofts[c[0]] ?? c[3], C7 =
 const carry = c => c[0]==='i7' ? S.i7 : S.own[c[0]] ?? Math.round(S.i7*curve(loft(c))/curve(loft(C7))), deg = v => String(v).replace('.',',')+'°';
 if (!S.planV) { S.layer = 'plan'; S.planV = 1; delete S.osm; }
 S.tr ||= {}; S.friends ||= [];
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+const save = () => { S.last = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
 let gps = null, gpsOn = false, watch = null, plan = {}, target = null, meas = null, setMode = null, heading = null, pitch = null, view = 'map', photo = {};
 const dlg = $('dlg'); let toastT; const toast = t => { $('toast').textContent = t; $('toast').style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => $('toast').style.display = 'none', 3200); };
 
@@ -120,6 +120,12 @@ const rose = (ref, br, big) => {
   return `<svg viewBox="0 0 100 100" font-family="BC,sans-serif" font-weight="700" text-anchor="middle" fill="#f2f7f1" aria-hidden="true">${big?'<circle cx="50" cy="50" r="50" fill="#0f3328"/>':''}<circle cx="50" cy="50" r="47" fill="none" stroke="#2f6351" stroke-width="2"/>${t}${flag}${arrow}<text x="50" y="${57}" font-size="30">${w && w.s!=null ? r0(w.s) : '–'}</text><text x="50" y="69" font-size="12" fill="#a9c8b8">km/h</text></svg>`;
 };
 
+/* Kleiner Kompass auf der Karte: alles liegt in Himmelsrichtungen fest, gedreht wird nur die Scheibe. So bleibt der Wind stehen, wenn du dich drehst. */
+const north = () => heading ?? (mapReady ? map.getBearing() : 0); let wSig = '';
+const windDraw = br => { const w = S.wind, sig = [w?.s==null?'':r0(w.s),w?.d,br==null?'':r0(br),S.mapUp,heading==null].join(); if (sig!==wSig) { wSig = sig;
+  $('wind').innerHTML = `<svg viewBox="0 0 100 100" font-family="BC,sans-serif" font-weight="700" text-anchor="middle" fill="#f2f7f1" aria-hidden="true"><circle cx="50" cy="50" r="47" fill="none" stroke="${S.mapUp==='north'?'#ffe04a':'#2f6351'}" stroke-width="2.5"/><g id="wRose"><text id="wN" x="50" y="17" font-size="15">N</text>${br!=null?`<path d="M50 3v12" transform="rotate(${br} 50 50)" stroke="#ffe04a" stroke-width="4.5" stroke-linecap="round"/>`:''}${w&&w.s!=null?`<g transform="rotate(${w.d} 50 50)"><path d="M50 30L61 10L50 15L39 10Z" fill="#ff4b26"/></g>`:''}</g><text x="50" y="59" font-size="29">${w&&w.s!=null?r0(w.s):'–'}</text><text x="50" y="71" font-size="12" fill="#a9c8b8">km/h</text></svg>`; } turn(); };
+const turn = () => { const g = $('wRose'); if (!g) return; const n = north(); g.setAttribute('transform',`rotate(${(-n).toFixed(1)} 50 50)`); $('wN').setAttribute('transform',`rotate(${n.toFixed(1)} 50 12)`); };
+
 /* ---------- Karte ---------- */
 let map, mapReady = false, mk = {}, d3 = false, tilesOk = false, lastFit = '';
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
@@ -165,6 +171,7 @@ const initMap = () => {
   let sz = ''; const mapRo = new ResizeObserver(() => { const c = $('map'), n = c.clientWidth+'x'+c.clientHeight; if (!c.clientWidth || n===sz) return; sz = n; map.resize(); if (mapReady) fit(true); }); mapRo.observe($('map')); setTimeout(() => { sz = ''; map.resize(); if (view==='map') fit(true); },900);
   mk.p = new maplibregl.Marker({element:mkEl('mk'),draggable:true}); mk.g = new maplibregl.Marker({element:mkEl('mk flag','<svg viewBox="0 0 30 44" width="30" height="44"><path d="M8 43V3" stroke="#fff" stroke-width="3"/><path d="M9 3l19 8-19 8z" fill="#ff4b26"/></svg>'),anchor:'bottom-left',offset:[-8,0]});
   mk.t = new maplibregl.Marker({element:mkEl('mk tgt'),draggable:true}); mk.l1 = new maplibregl.Marker({element:mkEl('lbl')}); mk.l2 = new maplibregl.Marker({element:mkEl('lbl')}); mk.ri = [0,1,2,3].map(() => new maplibregl.Marker({element:mkEl('lbl')}));
+  map.on('rotate', () => { if (heading==null) turn(); }); for (const t of ['pointerdown','touchstart']) $('map').addEventListener(t, () => fingers = Date.now()+1e9,true); for (const t of ['pointerup','pointercancel','touchend','touchcancel']) addEventListener(t, () => { if (fingers>Date.now()) fingers = Date.now()+1200; },true);
   map.on('pitchend', e => { if (!e.originalEvent || EMBED) return; const p = map.getPitch(); if (p>=30 && !d3) { d3 = true; map.setTerrain({source:'dem',exaggeration:1.2}); map.once('idle',() => { if (d3) fit(true); }); } else if (p<12 && d3) flat(); });
   mk.p.on('drag', () => { if (!gpsLive()) { const l = mk.p.getLngLat(); plan[hole().key] = [l.lng,l.lat]; draw(); } });
   mk.t.on('drag', () => { const l = mk.t.getLngLat(); target = [l.lng,l.lat]; draw(); });
@@ -186,10 +193,14 @@ const clipBlur = () => { if (mode()!=='blur' || !blurEl) return; const p = PL.ho
 /* Lochnummern am Abschlag, antippen springt zum Loch */
 let bad = {}; const badges = () => { const o = order(); for (const k in bad) bad[k].remove(); bad = {}; o.forEach((x,i) => { const e = mkEl('bdg',x.key); e.onclick = ev => { ev.stopPropagation(); over = false; go(i-S.i); fit(true); }; bad[x.key] = new maplibregl.Marker({element:e}).setLngLat(PL.holes[x.key].t[S.tee]).addTo(map); }); badKey = S.combo+S.tee; };
 let over = false, badKey = '';
+let fingers = 0;
+/* Genordet: Bahn mittig und so groß, dass sie sich beim Drehen nicht aus dem Bild bewegt */
+const fitNorth = (p,g) => { const c = map.getContainer(), px = Math.min(c.clientWidth-56,c.clientHeight-250), D = Math.max(60,dist(p,g)*1.12); map.easeTo({center:[(p[0]+g[0])/2,(p[1]+g[1])/2],zoom:Math.min(19,Math.log2(px*78271.5*Math.cos(g[1]*rad)/D)),bearing:heading??0,pitch:d3?50:0,duration:500}); };
 const fit = force => {
   if (!mapReady || view!=='map') return; if (over) { const ks = [...new Set(order().map(x => x.L))], P = ks.flatMap(L => [1,2,3,4,5,6,7,8,9].flatMap(n => PL.holes[L+n].line)), b = P.reduce((q,c) => q.extend(c),new maplibregl.LngLatBounds(P[0],P[0])), tall = map.getContainer().clientHeight > map.getContainer().clientWidth, w = (b.getEast()-b.getWest())*.66 > b.getNorth()-b.getSouth(); map.fitBounds(b,{bearing:tall&&w?90:0,pitch:0,padding:{top:28,bottom:24,left:26,right:26},duration:600}); lastFit = ''; return; }
   const p = player(), s = spot(), k = hole().key+S.tee+(gpsLive()?'g':'p'); if (!force && k===lastFit) return; lastFit = k;
   if (!s.g || !p || dist(p,s.g) > 1500) { map.easeTo({center:s.g||[COURSE.lon,COURSE.lat],zoom:s.g?17:15,bearing:0,pitch:d3?60:0,duration:500}); return; }
+  if (S.mapUp==='north') return fitNorth(p,s.g);
   const b = new maplibregl.LngLatBounds(p,p).extend(s.g);
   map.fitBounds(b,{bearing:bear(p,s.g),pitch:d3?58:0,padding:{top:d3?124:64,bottom:150,left:64,right:20},maxZoom:19,duration:600});
 };
@@ -233,7 +244,7 @@ const draw = () => {
   $('holeBtn').innerHTML = `<b>${h.key}</b><span>Par ${h.par} · HCP ${h.si}<br>${h.len} m, ${TEES[S.tee]}</span>`;
   const far = R && R.mid > 1500;
   $('plate').innerHTML = meas ? `<small>Fahne per Foto</small><span class="n big">${r0(meas.d)}</span><small>± ${r0(meas.s)} m · GPS Mitte ${R&&!far?r0(R.mid):'–'}</small>` : `<small>Grünmitte</small><span class="n big">${!R?'–':far?(R.mid/1000).toFixed(R.mid>99500?0:1):r0(R.mid)}</span>${far?'<small>km bis zum Grün</small>':`<div class="fb n"><span><small>Anfang</small>${R&&R.front?r0(R.front):'–'}</span><span><small>Ende</small>${R&&R.back?r0(R.back):'–'}</span></div>`}<button class="gs ${gpsTxt()[0]}" data-a="gpsinfo">${gpsTxt()[1]}</button>`;
-  $('wind').innerHTML = rose(r ? r.br : 0);
+  windDraw(r ? r.br : null);
   const m = $('msg'); m.classList.toggle('on',!!setMode || (!s.g && !EMBED));
   m.innerHTML = setMode ? `Tippe auf die Karte: ${setMode==='g'?'Mitte vom Grün':'Abschlag'} ${h.key}.<div class="row"><button class="btn lt" data-a="cancel">Abbrechen</button></div>` : `Die Lage von Bahn ${h.key} fehlt noch. Markiere das Grün einmal, dann bleibt es gespeichert.<div class="row"><button class="btn" data-a="setg">Grün markieren</button><button class="btn lt" data-a="here">Ich stehe drauf</button></div>`;
   const rec = $('rec'); rec.style.display = m.classList.contains('on') ? 'none' : ''; ballDraw();
@@ -250,7 +261,7 @@ const drawClub = r => {
   compDraw(r);
 };
 const compDraw = r => { $('comp').innerHTML = rose(heading ?? (r ? r.br : 0), r ? r.br : null, true);
-  const w = S.wind; $('windTxt').innerHTML = (w && w.s!=null ? `<b>${r0(w.s)} km/h aus ${DIRL[r0(w.d/45)%8]}</b>${w.g?`, Böen bis ${r0(w.g)}`:''}.<br><span class="mute">${w.src==='demo'?'Beispielwert, hier ohne Wetterabruf':w.src==='hand'?'Von dir eingetragen':'Open-Meteo, Stand '+new Date(w.at).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}. ${heading==null?'Oben ist die Spielrichtung.':'Oben ist deine Blickrichtung, der gelbe Strich zeigt zum Ziel.'}</span>` : 'Kein Windwert. Trag ihn unten ein oder lade das Wetter.'); };
+  const w = S.wind; $('windTxt').innerHTML = (w && w.s!=null ? `<b>${r0(w.s)} km/h aus ${DIRL[r0(w.d/45)%8]}</b>${w.g?`, Böen bis ${r0(w.g)}`:''}.<br><span class="mute">${w.src==='demo'?'Beispielwert, hier ohne Wetterabruf':w.src==='hand'?'Von dir eingetragen':`Open-Meteo, Werte von ${w.from||'–'} Uhr, geprüft um ${new Date(w.at).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}`}. ${heading==null?'Oben ist die Spielrichtung, bis der Kompass läuft.':'Oben ist deine Blickrichtung, der gelbe Strich zeigt zum Ziel.'}</span>` : 'Kein Windwert. Trag ihn unten ein oder lade das Wetter.'); };
 const buildClub = () => {
   $('wD').innerHTML = DIRL.map((d,k) => `<option value="${k*45}">${d}</option>`).join('');
   $('bag').innerHTML = bagRows();
@@ -381,7 +392,7 @@ const anchor = () => { const t = PL.holes[hole().key].t[S.tee]; S.probe.d = [t[0
 const gpsUse = () => { gps = {p:S.probe ? [G.raw.p[0]+S.probe.d[0],G.raw.p[1]+S.probe.d[1]] : G.raw.p,a:G.raw.a}; };
 const gpsOk = q => { if (!gpsOn) return; const n = {p:[q.coords.longitude,q.coords.latitude],a:q.coords.accuracy}; if (G.raw && n.a > G.raw.a*3 && n.a > 40 && Date.now()-G.t < 15000) return; const was = gpsLive(); G.raw = n; G.t = Date.now(); G.st = 'ok'; gpsUse(); ballTick(); draw(); if (gpsLive()!==was) fit(true);
   if (!G.told && n.a<3000) { G.told = true; const d = dist(n.p,HOME); if (d>3000) toast(`GPS läuft. Du bist ${(d/1000).toFixed(d<2e4?1:0).replace('.',',')} km vom Hetzenhof weg, deshalb planst du ab dem Abschlag.`); else if (n.a<=150) toast(`GPS läuft, auf ${r0(n.a)} m genau`); } gpsBox(); };
-const gpsErr = e => { if (!gpsOn) return; if (e.code===1) { G.st = 'denied'; if (watch!=null) navigator.geolocation.clearWatch(watch); watch = null; gps = null; draw(); if (!dlg.open && !$('start').classList.contains('on')) gpsDlg(); } else if (Date.now()-Math.max(G.t,G.t0)>12000) { G.st = 'err'; draw(); } gpsBox(); };
+const gpsErr = e => { if (!gpsOn) return; if (e.code===1) { G.st = 'denied'; if (watch!=null) navigator.geolocation.clearWatch(watch); watch = null; gps = null; draw(); if (view==='map' && !dlg.open && !$('start').classList.contains('on')) gpsDlg(); } else if (Date.now()-Math.max(G.t,G.t0)>12000) { G.st = 'err'; draw(); } gpsBox(); };
 const gpsWatch = () => { if (watch!=null) navigator.geolocation.clearWatch(watch); watch = navigator.geolocation.watchPosition(gpsOk,gpsErr,{enableHighAccuracy:true,maximumAge:0,timeout:15000}); };
 const setGps = (on,quiet) => {
   if (!on) { gpsOn = false; gps = null; G.st = 'off'; G.raw = null; snapBack(); if (watch!=null) navigator.geolocation.clearWatch(watch); watch = null; draw(); fit(true); return; }
@@ -397,17 +408,23 @@ const gpsBox = () => { const b = $('gpsBox'); if (!b || !dlg.open) return; const
   b.innerHTML = `<div class="calc">${row('Status',gpsTxt()[1])}${ok?row('Genauigkeit',`± ${r0(G.raw.a)} m`)+row('Zum Hetzenhof',km(dist(G.raw.p,HOME)))+row('Letzte Messung',`vor ${r0((Date.now()-G.t)/1000)} s`):''}</div>${t?`<div class="gt">${t}</div>`:''}${ok&&G.raw.a>150?`<div class="gt">Das ist zu ungenau. Meist ist „Genauer Standort“ aus:${way}</div>`:''}${ok&&!S.probe&&dist(G.raw.p,HOME)>3000&&G.raw.a<=150?'<p class="mute">GPS funktioniert. Weil du nicht am Platz bist, planst du ab dem Abschlag. Mit dem Probelauf tut die App so, als stündest du am Abschlag. Geh draußen ein paar Schritte, dann siehst du, wie sie mitläuft und nach dem Ball fragt.</p>':''}${S.probe?'<p class="mute">Probelauf: Was du jetzt speicherst, wird beim Beenden wieder gelöscht.</p>':''}`;
   $('gpsPb').style.display = ok && (S.probe || dist(G.raw.p,HOME)>3000) ? '' : 'none'; $('gpsPb').textContent = S.probe ? 'Probelauf beenden' : 'Probelauf starten'; };
 const gpsDlg = () => { delete dlg.dataset.info; dlg.innerHTML = `<h3 tabindex="-1" autofocus style="outline:0">Dein Standort</h3><div id="gpsBox"></div><div class="row"><button class="btn red" data-a="gpsretry">Neu versuchen</button><button class="btn lt" id="gpsPb" data-a="probe">Probelauf starten</button></div><button class="btn lt" data-a="close" style="width:100%">Schließen</button>`; if (!dlg.open) dlg.showModal(); gpsBox(); };
-let oriOn = false; const ori = e => {
+/* Das iPhone meldet magnetisch Nord. Am Hetzenhof liegt geografisch Nord rund 4 Grad daneben. */
+let oriOn = false, oriNo = false, oriTick = 0; const DECL = 4; const ori = e => {
   if (e.beta==null) return; const b = e.beta*rad, g = e.gamma*rad; pitch = Math.asin(clamp(-Math.cos(b)*Math.cos(g),-1,1));
-  if (e.webkitCompassHeading!=null) heading = e.webkitCompassHeading; else if (e.absolute) heading = (360-e.alpha)%360;
-  if (view==='club') { const r = calc(); compDraw(r); } if (live) $('tilt').textContent = (pitch>=0?'▲ ':'▼ ')+Math.abs(pitch/rad).toFixed(1).replace('.',',')+'°';
+  let n = null; if (e.webkitCompassHeading!=null) { if (!(e.webkitCompassAccuracy<0)) n = (e.webkitCompassHeading+DECL)%360; } else if (e.absolute && e.alpha!=null) n = (360-e.alpha)%360;
+  if (n!=null && S.compass) heading = heading==null ? n : (heading+((n-heading+540)%360-180)*.35+360)%360;
+  const t = Date.now(); if (t-oriTick<66) return; oriTick = t;
+  if (view==='map') { turn(); if (S.mapUp==='north' && heading!=null && mapReady && !over && t>fingers && !map.isEasing() && Math.abs((heading-map.getBearing()+540)%360-180)>1) map.setBearing(heading); }
+  else if (view==='club') compDraw(calc()); if (live) $('tilt').textContent = (pitch>=0?'▲ ':'▼ ')+Math.abs(pitch/rad).toFixed(1).replace('.',',')+'°';
 };
-const startOri = async () => { if (oriOn) return true; try { if (window.DeviceOrientationEvent?.requestPermission && await DeviceOrientationEvent.requestPermission()!=='granted') return false; } catch { return false; } addEventListener('deviceorientationabsolute',ori); addEventListener('deviceorientation', e => { if (e.webkitCompassHeading!=null || !('ondeviceorientationabsolute' in window)) ori(e); }); return oriOn = true; };
-const loadWx = async force => {
+const startOri = async () => { if (oriOn) return true; try { if (window.DeviceOrientationEvent?.requestPermission && await DeviceOrientationEvent.requestPermission()!=='granted') { oriNo = true; return false; } } catch { return false; } if (oriOn) return true; addEventListener('deviceorientationabsolute',ori); addEventListener('deviceorientation', e => { if (e.webkitCompassHeading!=null || !('ondeviceorientationabsolute' in window)) ori(e); }); return oriOn = true; };
+let wxBusy = false; const loadWx = async force => {
   if (EMBED) { if (!S.wind || force) S.wind = {s:14,d:270,g:22,t:17,src:'demo'}; return; }
-  if (!force && S.wind && S.wind.at && Date.now()-S.wind.at < (S.wind.src==='hand'?36e5:9e5)) return;
-  try { const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${COURSE.lat}&longitude=${COURSE.lon}&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh`), c = (await r.json()).current; S.wind = {s:c.wind_speed_10m,d:c.wind_direction_10m,g:c.wind_gusts_10m,t:c.temperature_2m,at:Date.now(),src:'auto'}; save(); if (force) toast('Wetter aktualisiert'); buildWind(); }
-  catch { if (S.wind && Date.now()-S.wind.at > 72e5) S.wind = null; if (force) toast('Wetter gerade nicht erreichbar'); } draw();
+  if (wxBusy || (!force && (document.hidden || (S.wind && S.wind.at && Date.now()-S.wind.at < (S.wind.src==='hand'?36e5:25e3))))) return; wxBusy = true;
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(),12000), was = JSON.stringify([S.wind?.s,S.wind?.d,S.wind?.t,S.wind?.src]);
+  try { const q = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${COURSE.lat}&longitude=${COURSE.lon}&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh&timezone=Europe%2FBerlin`,{signal:ac.signal,cache:'no-store'}); if (!q.ok) throw 0; const c = (await q.json()).current; S.wind = {s:c.wind_speed_10m,d:c.wind_direction_10m,g:c.wind_gusts_10m,t:c.temperature_2m,at:Date.now(),from:(c.time||'').slice(11,16),src:'auto'}; save(); if (force) toast('Wetter aktualisiert'); if (!['wS','wD'].includes(document.activeElement?.id)) buildWind(); }
+  catch { if (S.wind && Date.now()-S.wind.at > 72e5) S.wind = null; if (force) toast('Wetter gerade nicht erreichbar'); }
+  clearTimeout(to); wxBusy = false; if (force || was!==JSON.stringify([S.wind?.s,S.wind?.d,S.wind?.t,S.wind?.src])) draw(); else if (view==='club') compDraw(calc());
 };
 const buildWind = () => { if (S.wind?.s!=null) { $('wS').value = r0(S.wind.s); $('wD').value = (r0(S.wind.d/45)%8)*45; } };
 
@@ -493,7 +510,10 @@ $('flagH').onchange = e => { S.flagH = clamp(num(e.target.value)||2.13,1,4); e.t
 /* ---------- Navigation und Dialoge ---------- */
 const show = v => { if (view==='cam' && v!=='cam') closeCam(); view = v; for (const k of ['map','cam','club','score','stats']) { $('v-'+k).classList.toggle('on',k===v); const b = $('n-'+k); k===v ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current'); } if (v==='club') buildClub(); if (v==='score') drawScore(); if (v==='stats') drawStats(); if (v==='cam') closeCam(); if (v==='map' && map) map.resize(); draw(); if (v==='map') fit(); if (v!=='map'&&v!=='cam') $('v-'+v).scrollTop = 0; };
 document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); };
-$('prev').onclick = () => go(-1); $('next').onclick = () => go(1); $('rec').onclick = () => show('club'); $('wind').onclick = () => { show('club'); $('comp').scrollIntoView({block:'center'}); };
+$('prev').onclick = () => go(-1); $('next').onclick = () => go(1); $('rec').onclick = () => show('club'); $('wind').onclick = async () => { if (S.compass && !oriOn && !EMBED) await startOri(); setUp(S.mapUp==='north'?'hole':'north'); };
+const setUp = u => { S.mapUp = u; save(); draw(); fit(true); toast(u==='north' ? (heading==null && !oriOn ? 'Karte genordet: Norden ist oben' : 'Karte genordet, sie dreht sich mit dir') : 'Spielrichtung ist oben, nur der Kompass dreht sich'); };
+/* iOS erlaubt den Kompass nur nach einem Tippen: beim ersten Tipp auf der Karte einmal fragen */
+document.addEventListener('click', () => { if (!EMBED && S.setup && S.compass && !oriOn && !oriNo && view==='map' && !$('start').classList.contains('on')) startOri(); });
 $('back').onclick = () => { over = false; draw(); fit(true); };
 $('iBtn').onclick = () => openInfo();
 $('gearBtn').innerHTML = GEAR; $('gearBtn').onclick = () => openSet();
@@ -510,15 +530,15 @@ const tg = (id,t,s,on) => `<label class="tg"><input type="checkbox" id="${id}" $
 const openSet = () => { const h = hole(), top = dlg.open && dlg.dataset.set ? dlg.scrollTop : 0; delete dlg.dataset.info; dlg.dataset.set = 1; dlg.innerHTML = `<h3 tabindex="-1" autofocus style="outline:0;font-size:30px">Einstellungen</h3>
   <div class="row"><button class="btn lt" data-a="editme">${esc(S.players[0].name)}, Vorgabe ${S.players[0].hcp}</button><button class="btn lt" data-a="editbag">${S.inBag.length+1} Schläger</button></div>
   <p class="mute">Karte zeigt</p><div class="chips">${MODES.map(([k,n]) => `<button data-mode="${k}" aria-pressed="${S.mapMode===k}">${n}</button>`).join('')}</div>
-  ${EMBED?'':`<p class="mute">Kartenstil</p><div class="chips">${[['plan','Gezeichnet'],['lgl','Luftbild'],['esri','Luftbild Esri']].map(([k,n]) => `<button data-layer="${k}" aria-pressed="${S.layer===k}">${n}</button>`).join('')}</div>`}
-  <div>${tg('sGps','GPS benutzen','Am Platz dein Standort, zu Hause planst du ab dem Abschlag',S.gps)}<button class="btn lt" data-a="gpsinfo" style="width:100%;margin-top:8px">Standort prüfen</button>${tg('sBall','Ball automatisch erkennen','Fragt nach, wenn du nach einem Schlag stehen bleibst',S.autoBall)}${tg('sTour','Turniermodus','Nur reine Entfernungen, ohne Höhe, Wind und Empfehlung. Ob das Handy erlaubt ist, entscheidet die Spielleitung',S.tour)}</div>
+  <p class="mute">Karte ausrichten</p><div class="chips">${[['hole','Spielrichtung oben'],['north','Genordet, dreht mit']].map(([k,n]) => `<button data-up="${k}" aria-pressed="${S.mapUp===k}">${n}</button>`).join('')}</div>${EMBED?'':`<p class="mute">Kartenstil</p><div class="chips">${[['plan','Gezeichnet'],['lgl','Luftbild'],['esri','Luftbild Esri']].map(([k,n]) => `<button data-layer="${k}" aria-pressed="${S.layer===k}">${n}</button>`).join('')}</div>`}
+  <div>${tg('sGps','GPS benutzen','Am Platz dein Standort, zu Hause planst du ab dem Abschlag',S.gps)}<button class="btn lt" data-a="gpsinfo" style="width:100%;margin-top:8px">Standort prüfen</button>${tg('sComp','Kompass','Dreht sich mit dir. Braucht die Erlaubnis für Bewegung und Ausrichtung',S.compass)}${tg('sBall','Ball automatisch erkennen','Fragt nach, wenn du nach einem Schlag stehen bleibst',S.autoBall)}${tg('sTour','Turniermodus','Nur reine Entfernungen, ohne Höhe, Wind und Empfehlung. Ob das Handy erlaubt ist, entscheidet die Spielleitung',S.tour)}</div>
   ${LEGEND}<p class="mute">Bahn ${h.key} anpassen</p><div class="chips"><button data-a="setg">Grün versetzen</button><button data-a="sett">Abschlag versetzen</button><button data-a="reset">Zurücksetzen</button></div>
   <p class="mute">Sicherung</p><div class="chips"><button data-a="backup">Daten kopieren</button><button data-a="restore">Daten einfügen</button></div><textarea id="bk" rows="3" style="display:none" placeholder="Sicherung hier einfügen"></textarea>
   <p class="mute">Kartengrundlage: Platzdaten © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a> (ODbL). Luftbilder © LGL, www.lgl-bw.de, dl-de/by-2-0 und © Esri, Maxar. Höhen: Mapzen/AWS. Wetter: Open-Meteo.</p><p class="mute">Version ${VER}. Die App aktualisiert sich selbst, sobald du online bist.</p><button class="btn" data-a="close" style="width:100%">Fertig</button>`; if (!dlg.open) dlg.showModal(); dlg.scrollTop = top; };
 dlg.addEventListener('close', () => { if (dlg.dataset.set) { if (view==='score') drawScore(); if (view==='stats') drawStats(); } delete dlg.dataset.set; });
-dlg.addEventListener('change', e => { const i = e.target.id, v = e.target.checked; if (i==='sGps') { S.gps = v; setGps(v,true); } else if (i==='sBall') S.autoBall = v; else if (i==='sTour') S.tour = v; else if (e.target.dataset.shot) { S.tr[hole().key].b[+e.target.dataset.shot].c = e.target.value; } else return; save(); draw(); });
+dlg.addEventListener('change', e => { const i = e.target.id, v = e.target.checked; if (i==='sGps') { S.gps = v; setGps(v,true); } else if (i==='sComp') { S.compass = v; if (v) { oriNo = false; startOri(); } else heading = null; wSig = ''; } else if (i==='sBall') S.autoBall = v; else if (i==='sTour') S.tour = v; else if (e.target.dataset.shot) { S.tr[hole().key].b[+e.target.dataset.shot].c = e.target.value; } else return; save(); draw(); });
 document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.closest('#score,#cbot,#start,#ball')) return; const d = b.dataset, h = hole();
-  if (d.a==='close') dlg.close(); else if (d.a==='new') { dlg.close(); openStart(1); } else if (d.i!=null) { dlg.close(); go(+d.i-S.i); } else if (d.combo) { S.combo = d.combo; S.i = 0; save(); go(0); dlg.close(); } else if (d.tee) { S.tee = d.tee; plan = {}; save(); dlg.close(); draw(); fit(); } else if (d.layer) { setLayer(d.layer); openSet(); } else if (d.mode) { S.mapMode = d.mode; save(); draw(); fit(true); openSet(); }
+  if (d.a==='close') dlg.close(); else if (d.a==='new') { dlg.close(); openStart(1); } else if (d.i!=null) { dlg.close(); go(+d.i-S.i); } else if (d.combo) { S.combo = d.combo; S.i = 0; save(); go(0); dlg.close(); } else if (d.tee) { S.tee = d.tee; plan = {}; save(); dlg.close(); draw(); fit(); } else if (d.layer) { setLayer(d.layer); openSet(); } else if (d.up) { setUp(d.up); openSet(); } else if (d.mode) { S.mapMode = d.mode; save(); draw(); fit(true); openSet(); }
   else if (d.a==='set') openSet(); else if (d.a==='over') { dlg.close(); over = true; target = null; flat(); show('map'); fit(true); } else if (d.a==='editme') { dlg.close(); openStart('me',true); } else if (d.a==='editbag') { dlg.close(); openStart('bag',true); }
   else if (d.a==='ballhere') { const p = player(), T = S.tr[h.key], from = T?.b.at(-1)?.p || spot().t; if (dist(from,p) < 5) return toast(gpsLive()?'Du stehst noch am letzten Punkt':'Zieh erst den blauen Punkt zum Ball'); ballAdd(p,guess(dist(from,p))); openInfo(); }
   else if (d.rs) { const T = S.tr[h.key]; T.b.splice(+d.rs,1); T.putting = false; T.done = false; if (T.b.length<2) delete S.tr[h.key]; save(); draw(); openInfo(); }
@@ -600,24 +620,35 @@ st.addEventListener('click', e => { const b = e.target.closest('button'); if (!b
   else if (d.t) toggle(d.t); else if (d.set) { S.inBag = d.set==='seven' ? ['i7'] : [...SETS[d.set]]; save(); bagDraw(); }
   else if (['me','bag','map','round'].includes(d.st)) { meSave(); if (d.st==='round' && !S.inBag.length) return toast('Wähl mindestens einen Schläger'); if (d.st==='round') { S.setup = 1; save(); navigator.storage?.persist?.().catch(()=>{}); } const k = [stCombo,stI]; stStep = d.st; [stCombo,stI] = k; stDraw(); $('stBody').scrollTop = 0; } else if (d.st==='bagonce') { const k = [stCombo,stI]; stStep = 'bag'; stEdit = true; stRet = k; stDraw(); $('stBody').scrollTop = 0; }
   else if (d.st==='resume') { S.started = Date.now(); save(); if (S.gps) setGps(true,true); stClose(); show('map'); } else if (d.st==='done') { meSave(); save(); if (stRet) { [stCombo,stI] = stRet; stRet = null; stEdit = false; stStep = 'round'; stDraw(); return; } stClose(); if (view==='club') buildClub(); if (view==='score') drawScore(); }
-  else if (d.st==='go') { if (!S.inBag.length) return toast('Wähl mindestens einen Schläger'); archive(); nope = null; S.combo = stCombo; S.i = stI; S.started = Date.now(); target = null; meas = null; photo = {}; plan = {}; lastFit = ''; save(); if (S.gps) setGps(true,true); stClose(); show('map'); fit(true); } });
+  else if (d.st==='go') { if (!S.inBag.length) return toast('Wähl mindestens einen Schläger'); if (S.compass && !EMBED) startOri(); archive(); nope = null; S.combo = stCombo; S.i = stI; S.started = Date.now(); target = null; meas = null; photo = {}; plan = {}; lastFit = ''; save(); if (S.gps) setGps(true,true); stClose(); show('map'); fit(true); } });
 const stClose = () => { st.classList.remove('on'); draw(); if (view==='map' && map) { map.resize(); fit(true); } };
 $('bagBtn').onclick = () => openStart('bag',true);
+
+/* ---------- Neustart: weiterspielen oder löschen ---------- */
+let asking = false; const resume = () => { if (!asking) return; asking = false; S.started = Date.now(); save(); if (dlg.open) dlg.close(); if (S.gps) setGps(true,true); show('map'); fit(true); };
+const boot = () => { let u = null; try { u = JSON.parse(sessionStorage.getItem('upd')||'null'); } catch {} const t = stats(0), balls = Object.values(S.tr).reduce((s,T) => s+Math.max(0,T.b.length-1),0), any = S.started || S.sc.some(x => x && Object.keys(x).length) || balls;
+  if (!S.setup || !any) return openStart(1); if (u && u.v===VER && !u.ok && !u.ask) { if (S.gps) setGps(true,true); return; }
+  asking = true; const h = hole(), d = S.last||S.started ? new Date(S.last||S.started) : null, day = d && d.toDateString()===new Date().toDateString() ? 'heute' : d ? d.toLocaleDateString('de-DE',{day:'numeric',month:'numeric'}) : '';
+  dlg.innerHTML = `<h3 tabindex="-1" autofocus style="outline:0;font-size:32px">Weiterspielen?</h3><p>Du hast noch eine Runde offen${d?`, zuletzt ${day} um ${d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})} Uhr`:''}.</p><div class="calc"><div><span>Schleife</span><b>${[...S.combo].join(' + ')}</b></div><div><span>Aktuelles Loch</span><b>${h.key}</b></div><div><span>Gespielt</span><b>${t.n} ${t.n===1?'Loch':'Löcher'}${t.n?', '+rel(t.s-t.par):''}</b></div></div><button class="btn red" id="rsGo" style="width:100%;min-height:58px;font-size:19px">Weiterspielen</button>${t.n?'<button class="btn lt" id="rsSave" style="width:100%">Speichern und neue Runde</button>':''}<button class="btn lt" id="rsDel" style="width:100%">Sitzung löschen</button>`; dlg.dataset.ask = 1; dlg.showModal();
+  const neu = () => { asking = false; S.started = 0; save(); dlg.close(); draw(); openStart('round'); };
+  $('rsGo').onclick = () => { if (S.compass && !EMBED) startOri(); resume(); }; if ($('rsSave')) $('rsSave').onclick = () => { archive(); S.i = 0; neu(); toast('Runde gespeichert'); };
+  $('rsDel').onclick = e => { if ((t.n||balls) && !e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Wirklich löschen? Nochmal tippen'; return; } S.sc = S.players.map(() => ({})); S.putts = {}; S.tr = {}; S.i = 0; neu(); toast('Sitzung gelöscht'); }; };
+dlg.addEventListener('close', () => { delete dlg.dataset.ask; resume(); });
 
 /* ---------- Updates ---------- */
 /* Beim Öffnen, beim Zurückkommen und alle 5 Minuten: neue Version holen und in einem ruhigen Moment neu laden. Gespeicherte Daten bleiben. */
 let newVer = null, lastTap = 0; addEventListener('pointerdown', () => lastTap = Date.now(),true);
-const calm = () => !document.hidden && !dlg.open && view!=='cam' && !meas && !setMode && !target && !$('ball').classList.contains('on') && (!$('start').classList.contains('on') || !lastTap) && Date.now()-lastTap > 8000;
-const upApply = async () => { if (!newVer || !calm()) return; const v = newVer; newVer = null; try { const t = JSON.parse(sessionStorage.getItem('upd')||'null'); if (t && t.v===v && Date.now()-t.t<6e5) return; await Promise.all(['./','index.html','app.js','platz.js','sw.js'].map(f => fetch(f,{cache:'reload'}).then(x => { if (!x.ok) throw 0; }))); sessionStorage.setItem('upd',JSON.stringify({v,t:Date.now()})); save(); location.reload(); } catch {} };
+const calm = () => !document.hidden && (!dlg.open || (asking && !lastTap)) && view!=='cam' && !meas && !setMode && !target && !$('ball').classList.contains('on') && (!$('start').classList.contains('on') || !lastTap) && Date.now()-lastTap > 8000;
+const upApply = async () => { if (!newVer || !calm()) return; const v = newVer; newVer = null; try { const t = JSON.parse(sessionStorage.getItem('upd')||'null'); if (t && t.v===v && Date.now()-t.t<6e5) return; await Promise.all(['./','index.html','app.js','platz.js','sw.js'].map(f => fetch(f,{cache:'reload'}).then(x => { if (!x.ok) throw 0; }))); sessionStorage.setItem('upd',JSON.stringify({v,t:Date.now(),ask:asking})); save(); location.reload(); } catch {} };
 const upCheck = async () => { if (EMBED || location.protocol==='file:') return; try { const x = await fetch('version.json?t='+Date.now(),{cache:'no-store'}); if (x.ok) { const v = (await x.json()).v; newVer = v && v!==VER ? v : null; upApply(); } } catch {} };
 setInterval(upCheck,3e5); setInterval(upApply,3000);
 
 /* ---------- Start ---------- */
 $('flagH').value = S.flagH;
-snapBack(); loadWx(); initMap(); draw(); if (!S.setup || Date.now()-S.started > 432e5) openStart(1); else if (S.gps) setGps(true,true); setInterval(() => loadWx(),3e5);
+snapBack(); loadWx(); initMap(); draw(); boot(); setInterval(() => loadWx(),3e4);
 addEventListener('resize', () => { if (V.img) { vSize(); vDraw(); } });
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(), view==='cam' && !V.img && closeCam(); else { upCheck(); loadWx(); if (gpsOn) setGps(true,true); } });
 upCheck(); try { const t = JSON.parse(sessionStorage.getItem('upd')||'null'); if (t && t.v===VER && !t.ok) { sessionStorage.setItem('upd',JSON.stringify({...t,ok:1})); toast('App aktualisiert'); } } catch {}
 if (!EMBED && location.protocol==='https:') { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; const a = document.createElement('link'); a.rel = 'apple-touch-icon'; a.href = 'icon.png'; document.head.append(l,a); navigator.serviceWorker?.register('sw.js').catch(()=>{}); }
-window.__t = {G,gpsOk,gpsErr,ideal:(k,t)=>ideal(k,t),dirOf:(...x)=>dirOf(...x),drawStats:()=>drawStats(),setG:(p,ac=4)=>{gpsOn=true;G.st='ok';G.t=Date.now();G.raw={p,a:ac};gps={p,a:ac};ballTick();draw();},tick:()=>{still.t-=9000;ballTick();draw();},openEval,roundNow,mini,map:()=>map,PL,fit,hazards,state:()=>({S,meas,C,V}),ranges,calc,player,spot};
+window.__t = {ori:e=>ori(e),heading:()=>heading,G,gpsOk,gpsErr,ideal:(k,t)=>ideal(k,t),dirOf:(...x)=>dirOf(...x),drawStats:()=>drawStats(),setG:(p,ac=4)=>{gpsOn=true;G.st='ok';G.t=Date.now();G.raw={p,a:ac};gps={p,a:ac};ballTick();draw();},tick:()=>{still.t-=9000;ballTick();draw();},openEval,roundNow,mini,map:()=>map,PL,fit,hazards,state:()=>({S,meas,C,V}),ranges,calc,player,spot};
 }
