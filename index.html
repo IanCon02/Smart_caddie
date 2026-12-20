@@ -2,14 +2,18 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<title>Hetzenhof Caddie</title>
-<meta name="claude:search" content="Golf-Caddie fürs Handy, eingerichtet für den Golfclub Hetzenhof. Zeigt Entfernungen zum Grün auf einer gezeichneten, drehbaren Platzkarte, misst die Fahne per Foto oder mit zwei Bildern, rechnet Wind und Höhe ein und schlägt einen Schläger vor. Beim ersten Start Name, Schläger und Kartenansicht einstellen, danach nur noch die Löcher wählen. Merkt sich Bälle per GPS, führt die Scorekarte für bis zu vier Spieler und zeigt Statistiken zu Richtung, Weite und Entwicklung. Tannengrün mit signalroter Fahne; auch bekannt als Golf-GPS, Rangefinder oder Birdiebook.">
+<title>Smart Caddie</title>
+<meta name="claude:search" content="Golf-Caddie fürs Handy für den Hetzenhof und den Haghof. Zeigt Entfernungen zum Grün auf einer gezeichneten, drehbaren Platzkarte, misst die Fahne per Foto oder mit zwei Bildern, rechnet Wind und Höhe ein und schlägt einen Schläger vor. Beim ersten Start Name, Schläger und Kartenansicht einstellen, danach nur noch die Löcher wählen. Merkt sich Bälle per GPS, führt die Scorekarte für bis zu vier Spieler und zeigt Statistiken zu Richtung, Weite und Entwicklung. Tannengrün mit signalroter Fahne; auch bekannt als Golf-GPS, Rangefinder oder Birdiebook.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Caddie">
 <meta name="theme-color" content="#0f3328">
 <link rel="stylesheet" href="lib/maplibre-gl.css">
+<link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png">
+<script>/* Fehler merken, damit man sie in den Einstellungen sieht und weitergeben kann */
+(function(){var K='caddie-log';function add(m){try{var l=JSON.parse(localStorage.getItem(K)||'[]');l.push({t:new Date().toLocaleString('de-DE').slice(0,17),m:String(m).slice(0,300),v:window.VERS||''});localStorage.setItem(K,JSON.stringify(l.slice(-30)))}catch(e){}}
+addEventListener('error',function(e){if(e.message)add(e.message+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':''))});addEventListener('unhandledrejection',function(e){var x=e.reason;add('Promise: '+(x&&x.message||x))})})();</script>
 <style>
 @font-face{font-family:BC;font-weight:600;src:url(lib/barlow-condensed-latin-600-normal.woff2)}
 @font-face{font-family:BC;font-weight:700;src:url(lib/barlow-condensed-latin-700-normal.woff2)}
@@ -35,6 +39,12 @@ input[type=range]{width:100%;accent-color:var(--flag);height:44px}
 label.f{display:block;font-size:14px;color:var(--mute)}label.f>*{margin-top:4px;color:var(--ink)}
 .step{display:flex;align-items:center;gap:4px}.step button{width:46px;height:46px;border-radius:50%;background:var(--field);font-size:24px;line-height:1}.step b{min-width:46px;text-align:center;font:700 30px BC}
 section{padding:20px 0;border-top:1px solid var(--line)}section>*+*{margin-top:12px}
+dialog[open]{animation:dUp .26s cubic-bezier(.2,.85,.25,1)}dialog[open]::backdrop{animation:dFade .26s ease}@keyframes dUp{from{transform:translateY(40px);opacity:.4}}@keyframes dFade{from{opacity:0}}
+.view.on{animation:vIn .18s ease-out}@keyframes vIn{from{opacity:.25}}#plate,#rec{transition:transform .18s ease,opacity .18s}.swl{transform:translateX(-26px);opacity:.3}.swr{transform:translateX(26px);opacity:.3}
+button{transition:background-color .15s,color .15s,transform .12s}button:active{transform:scale(.97)}nav button:active,.top>button:active{transform:scale(.92)}
+:root.sun{--mute:light-dark(#2a3b34,#d3e8dc);--soft:#e3f3ea;--line:light-dark(#9fb3a8,#4c7466);--field:light-dark(#e2ebe4,#1b4033)}:root.sun body{font-weight:600}:root.sun .mute{font-size:15px}:root.sun nav button{color:#fff}
+.log{font:13px/1.35 ui-monospace,monospace;background:var(--field);border-radius:9px;padding:9px;max-height:160px;overflow:auto;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
+.pic img{width:100%;display:block;border-radius:12px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -60,7 +70,7 @@ section{padding:20px 0;border-top:1px solid var(--line)}section>*+*{margin-top:1
 </style>
 <div class="view on" id="v-map">
  <div id="map"></div>
- <div class="top"><button id="prev" aria-label="Vorheriges Loch">‹</button><button id="holeBtn" aria-label="Loch wählen"></button><button id="iBtn" aria-label="Loch-Info und Einstellungen"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 11v7M12 6.2v.1"/></svg></button><button id="gearBtn" aria-label="Einstellungen"></button><button id="next" aria-label="Nächstes Loch">›</button></div>
+ <div class="top"><button id="prev" aria-label="Vorheriges Loch"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button><button id="holeBtn" aria-label="Loch wählen"></button><button id="iBtn" aria-label="Loch-Info und Einstellungen"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg></button><button id="gearBtn" aria-label="Einstellungen"></button><button id="next" aria-label="Nächstes Loch"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button></div>
  <div class="plate" id="plate" aria-live="polite"></div>
  <div class="tools"><button id="wind" aria-label="Wind und Kompass, antippen richtet die Karte aus"></button></div>
  <div id="msg"></div>
@@ -144,11 +154,11 @@ dialog{border:0;border-radius:18px 18px 0 0;background:var(--bg);color:var(--ink
 #toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(78px + var(--st));background:#06150f;color:#fff;padding:11px 18px;border-radius:24px;font-size:15px;z-index:30;display:none;width:max-content;max-width:88%;text-align:center}
 </style>
 <nav>
-<button id="n-map" data-v="map"><svg viewBox="0 0 24 24"><path d="M7 21V3l11 4-11 4M3 21h14"/></svg>Platz</button>
+<button id="n-map" data-v="map"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528" /></svg>Platz</button>
 <button id="n-club" data-v="club"><svg viewBox="0 0 24 24"><path d="M17 2l-5 13M12 15c-5-1-8 1-8 4 0 2 2 2 4 2 3 0 5-2 4-6z"/></svg>Schläger</button>
-<button id="n-cam" data-v="cam"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13.5" r="3.6"/></svg>Messen</button>
-<button id="n-score" data-v="score"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16"/></svg>Score</button>
-<button id="n-stats" data-v="stats"><svg viewBox="0 0 24 24"><path d="M4 20V11M10 20V5M16 20v-7M21 20H2"/></svg>Statistik</button>
+<button id="n-cam" data-v="cam"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" /> <circle cx="12" cy="13" r="3" /></svg>Messen</button>
+<button id="n-score" data-v="score"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18" /> <path d="M9 3v18" /> <rect x="3" y="3" width="18" height="18" rx="2" /></svg>Score</button>
+<button id="n-stats" data-v="stats"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16" /> <path d="M18 17V9" /> <path d="M13 17V5" /> <path d="M8 17v-3" /></svg>Statistik</button>
 </nav>
 
 <style>
@@ -156,6 +166,7 @@ dialog{border:0;border-radius:18px 18px 0 0;background:var(--bg);color:var(--ink
 #stHead{background:var(--pine);color:var(--onpine);padding:calc(12px + var(--st)) 16px 0;flex:none}#stHead h1{font-size:30px;max-width:640px;margin:auto;padding-bottom:10px}#stHead div{max-width:640px;margin:auto;display:flex;gap:8px;font-size:15px;color:var(--soft)}#stHead span{flex:1;padding:6px 0 9px;border-bottom:4px solid var(--pine2)}#stHead span.on{border-color:var(--flag);color:#fff;font-weight:600}
 #stBody{flex:1;overflow-y:auto;padding:20px 16px 26px;-webkit-overflow-scrolling:touch}#stBody>*{max-width:640px;margin-inline:auto}#stBody h3{margin-top:24px;margin-bottom:8px}#stBody .mute+.grid9{margin-top:5px}#stBody .grid9+.mute{margin-top:10px}
 #stFoot{flex:none;display:flex;gap:10px;padding:10px 16px calc(12px + var(--sb));border-top:1px solid var(--line)}#stFoot .btn{flex:1;min-height:54px;font-size:18px}
+.crs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.crs button{background:var(--field);border-radius:14px;padding:12px;text-align:left;display:grid;gap:3px;border:3px solid transparent}.crs button[aria-pressed=true]{border-color:var(--flag);background:var(--bg)}.crs b{font:700 26px/1 BC}.crs span{font-size:14px;color:var(--mute)}.crs i{font-style:normal;font-size:13px;font-weight:600;color:light-dark(#a62200,#ff9a80)}
 .loops{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}.loops button{background:var(--field);border-radius:12px;padding:11px 10px;text-align:left;align-content:start;display:grid;gap:2px}.loops b{font:700 27px/1 BC}.loops span{font-size:13px;line-height:1.25;overflow-wrap:anywhere}.loops button[aria-pressed=true]{background:light-dark(#0f3328,#8fd0b0);color:light-dark(#f2f7f1,#0b1f19)}
 .mps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}.mps button{border-radius:14px;padding:6px 6px 10px;background:var(--field);text-align:left;border:3px solid transparent;align-content:start;display:grid;gap:4px}.mps button[aria-pressed=true]{border-color:var(--flag)}.mps svg{width:100%;display:block;border-radius:9px}.mps b{font:700 19px/1.1 BC;margin-top:4px}.mps span{font-size:13px;line-height:1.3;color:var(--mute)}.pk2{display:grid;grid-template-columns:96px 1fr;gap:14px}.pk2 svg{width:96px;display:block;border-radius:9px}.bagl{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}.bagl b,.bagl .mute{display:block}
 .tg{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.tg input{width:26px;height:26px;flex:none;accent-color:var(--flag)}.tg small{display:block;line-height:1.3}.br.sh{grid-template-columns:24px 1fr auto 44px}.br.sh button{height:44px}.sh .n{font:700 21px BC}a{color:inherit}
@@ -169,7 +180,7 @@ dialog{border:0;border-radius:18px 18px 0 0;background:var(--bg);color:var(--ink
 .tl{display:grid;grid-template-columns:48px 1fr 60px;gap:8px;align-items:center;min-height:30px}.tl i{height:14px;border-radius:4px;background:light-dark(#1a4a3a,#4f9d7c)}.tl b{font:700 20px BC;text-align:right}
 textarea{font:inherit;width:100%;border:1.5px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);padding:9px 11px;font-size:16px;-webkit-user-select:text;user-select:text}
 </style>
-<div id="start"><div id="stHead"><h1>Hetzenhof Caddie</h1><div id="stTabs"></div></div><div id="stBody"></div><div id="stFoot"></div></div>
+<div id="start"><div id="stHead"><h1>Smart Caddie</h1><div id="stTabs"></div></div><div id="stBody"></div><div id="stFoot"></div></div>
 <dialog id="dlg"></dialog><div id="toast" role="status"></div>
 <script src="lib/maplibre-gl.js"></script>
 <script src="platz.js"></script>
