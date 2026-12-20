@@ -36,7 +36,7 @@ const SHARE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" strok
 const GEAR = '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg>';
 const DIRS = ['N','NO','O','SO','S','SW','W','NW'], DIRL = ['Norden','Nordost','Osten','Südost','Süden','Südwest','Westen','Nordwest'];
 
-const VER = '2026-12-20.11'; window.VERS = VER; /* muss zu version.json passen */
+const VER = '2026-12-20.12'; window.VERS = VER; /* muss zu version.json passen */
 const EMBED = window.self !== window.top || /claude/.test(location.hostname);
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -291,7 +291,7 @@ const draw = () => {
   if (!r || far) rec.innerHTML = `<span></span><span><b>${far?'Noch nicht am Platz':'Keine Entfernung'}</b><small>${far?'Planen geht ab dem Abschlag':'Grün markieren oder Fahne messen'}</small></span>`;
   else if (S.tour) rec.innerHTML = `<span class="club" style="height:70px">${clubSvg(C7)}</span><span><b>Turniermodus</b><small>Nur reine Entfernung, ${r.src}</small></span><span class="n">${r0(r.d)}<small>Meter</small></span>`;
   else rec.innerHTML = r.club ? `<span class="club" style="height:70px">${clubSvg(r.club)}</span><span><b>${r.club[1]}</b><small>${deg(loft(r.club))} · ${clubNote(r)}</small></span><span class="n">${r0(r.eff)}<small>spielt wie</small></span>` : `<span></span><span><b>Bag ist leer</b><small>Schläger auswählen</small></span>`;
-  $('grBtn').hidden = S.tour || !hasGr(hole().key); geoDraw(); if (dlg.open && $('prof')) { const H = order().find(x => x.key===dlg.dataset.info); if (H) $('prof').innerHTML = profile(H); } if (view==='club') drawClub(r && !far ? r : null);
+  $('grBtn').hidden = S.tour || !hasGr(hole().key); if (!$('grBtn').hidden && $('grBtn').dataset.k!==hole().key+S.mapUp) { $('grBtn').dataset.k = hole().key+S.mapUp; requestAnimationFrame(() => drawGreen(hole().key,$('grMini'),true)); } geoDraw(); if (dlg.open && $('prof')) { const H = order().find(x => x.key===dlg.dataset.info); if (H) $('prof').innerHTML = profile(H); } if (view==='club') drawClub(r && !far ? r : null);
 };
 const sgn = v => (v>=0?'+':'−')+Math.abs(r0(v))+' m';
 const drawClub = r => {
@@ -588,9 +588,9 @@ $('iBtn').onclick = () => openInfo();
 $('grBtn').onclick = () => openGreen();
 /* Kamera: hinten Entfernung messen, vorne Schwung filmen */
 const camMode = m => { S.camMode = m; save(); for (const b of document.querySelectorAll('[data-cm]')) b.setAttribute('aria-pressed',b.dataset.cm===m); $('camDist').hidden = m!=='dist'; $('camSwing').hidden = m!=='swing'; $('swHand').innerHTML = [['R','Rechtshänder'],['L','Linkshänder']].map(([k,t]) => `<button data-hand="${k}" aria-pressed="${(S.hand||'R')===k}">${t}</button>`).join(''); };
-document.addEventListener('click', e => { const b = e.target.closest('[data-cm],[data-hand],#swGo,#swLive'); if (!b) return; if (b.dataset.cm) camMode(b.dataset.cm); else if (b.dataset.hand) { S.hand = b.dataset.hand; save(); camMode('swing'); } else if (b.id==='swGo') { show('cam'); camMode('swing'); } else if (b.id==='swLive') SWING.swLive(); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-cm],[data-hand],[data-swv],#swGo,#swLive'); if (!b) return; if (b.dataset.cm) camMode(b.dataset.cm); else if (b.dataset.swv) { S.swView = b.dataset.swv; save(); camMode('swing'); } else if (b.dataset.hand) { S.hand = b.dataset.hand; save(); camMode('swing'); } else if (b.id==='swGo') { show('cam'); camMode('swing'); } else if (b.id==='swLive') SWING.swLive(); });
 $('swFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) SWING.swFile(f); });
-camMode(S.camMode||'dist');
+setTimeout(() => camMode(S.camMode||'dist'));
 $('gearBtn').innerHTML = GEAR; $('gearBtn').onclick = () => openSet();
 $('plate').onclick = e => { if (e.target.closest('button')) return; over = false; if (map) flat(); if (meas) { meas = null; draw(); } fit(true); };
 dlg.addEventListener('click', e => { if (e.target===dlg) dlg.close(); });
@@ -666,11 +666,11 @@ const grHtml = (h,big) => { if (!hasGr(h.key)) return ''; const [, fb, lr, med, 
   <div class="grl">${GCOL.map((c,k) => `<span><i style="background:${c}"></i>${k<7?k:'7+'}</span>`).join('')}<small>% Neigung</small></div>
   <p><b>${t1}</b>, ${t2}. Im Schnitt ${String(med).replace('.',',')} % Neigung.</p>${steep>30?'<p class="mute">Am Rand teils steiler als 5 %. Da ist wohl Vorgrün oder eine Böschung mit drin.</p>':''}
   <p class="mute">Berechnet aus dem Geländemodell des Landes von 2023, Höhen auf etwa ±15 cm genau. Gut für die grobe Richtung, nicht für jeden Break.</p>`; };
-const drawGreen = key => { const cv = $('grCv'); if (!cv || !hasGr(key)) return; const H = PL.holes[key], gi = GH[key][0], [lon0,lat0,w,h,b64] = GR[gi], B = Uint8Array.from(atob(b64),c => c.charCodeAt(0));
-  const W = cv.clientWidth || 320, Hh = Math.round(W*.92), dpr = Math.min(3,devicePixelRatio||1); cv.width = W*dpr; cv.height = Hh*dpr; cv.style.height = Hh+'px'; const g = cv.getContext('2d'); g.scale(dpr,dpr);
+const drawGreen = (key,cv = $('grCv'),mini = false) => { if (!cv || !hasGr(key)) return; const H = PL.holes[key], gi = GH[key][0], [lon0,lat0,w,h,b64] = GR[gi], B = Uint8Array.from(atob(b64),c => c.charCodeAt(0));
+  const W = cv.clientWidth || 320, Hh = mini ? (cv.clientHeight||W) : Math.round(W*.92), dpr = Math.min(3,devicePixelRatio||1); cv.width = W*dpr; cv.height = Hh*dpr; if (!mini) cv.style.height = Hh+'px'; const g = cv.getContext('2d'); g.scale(dpr,dpr);
   const kx = 111320*Math.cos(lat0*rad), ky = 111320, L = H.line, th = bear(L[L.length-2],L[L.length-1])*rad, su = Math.sin(th), cu = Math.cos(th);
   const cx0 = lon0+(w-1)/2/kx, cy0 = lat0+(h-1)/2/ky, loc = p => { const x = (p[0]-cx0)*kx, y = (p[1]-cy0)*ky; return [x*cu-y*su, x*su+y*cu]; }; /* x nach rechts, y in Spielrichtung */
-  const poly = (H.poly || []).map(loc), ext = Math.max(...poly.flatMap(p => [Math.abs(p[0]),Math.abs(p[1])]), w/2, h/2), sc = Math.min(W,Hh)/2/(ext+3), X = p => W/2+p[0]*sc, Y = p => Hh/2-p[1]*sc;
+  const poly = (H.poly || []).map(loc), ext = Math.max(...poly.flatMap(p => [Math.abs(p[0]),Math.abs(p[1])]), w/2, h/2), sc = Math.min(W,Hh)/2/(ext+(mini?1:3)), X = p => W/2+p[0]*sc, Y = p => Hh/2-p[1]*sc;
   g.fillStyle = '#1f4b39'; g.fillRect(0,0,W,Hh);
   /* Zellen erst klein malen, dann gedreht und geglättet hochziehen */
   const o = document.createElement('canvas'); o.width = w; o.height = h; const og = o.getContext('2d'), id = og.createImageData(w,h);
@@ -679,10 +679,10 @@ const drawGreen = key => { const cv = $('grCv'); if (!cv || !hasGr(key)) return;
   g.translate(W/2,Hh/2); g.rotate(-th); g.scale(sc,sc); g.imageSmoothingEnabled = true; g.drawImage(o,-w/2,-h/2,w,h); g.restore();
   /* Pfeile alle 2 m */
   g.strokeStyle = 'rgba(255,255,255,.9)'; g.fillStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 1.4; const inP = (x,y) => !poly.length || inPoly([x,y],poly);
-  for (let r = 1; r<h; r+=2) for (let c = 1; c<w; c+=2) { const v = B[r*w+c]; if (v===255 || (v>>4)<1) continue; const p = loc([lon0+c/kx, lat0+r/ky]); if (!inP(p[0],p[1])) continue;
+  if (!mini) for (let r = 1; r<h; r+=2) for (let c = 1; c<w; c+=2) { const v = B[r*w+c]; if (v===255 || (v>>4)<1) continue; const p = loc([lon0+c/kx, lat0+r/ky]); if (!inP(p[0],p[1])) continue;
     const a = (v&15)/16*2*Math.PI, dx = Math.cos(a), dy = Math.sin(a), rx = dx*cu-dy*su, ry = dx*su+dy*cu, l = Math.min(.9,.35+(v>>4)*.05), x = X(p), y = Y(p), ex = x+rx*sc*l, ey = y-ry*sc*l;
     g.beginPath(); g.moveTo(x-rx*sc*l*.6,y+ry*sc*l*.6); g.lineTo(ex,ey); g.stroke(); const an = Math.atan2(-(ry),rx); g.beginPath(); g.moveTo(ex,ey); g.lineTo(ex-5*Math.cos(an-.5),ey-5*Math.sin(an-.5)); g.lineTo(ex-5*Math.cos(an+.5),ey-5*Math.sin(an+.5)); g.fill(); }
-  if (poly.length) { g.beginPath(); poly.forEach((p,k) => g[k?'lineTo':'moveTo'](X(p),Y(p))); g.closePath(); g.strokeStyle = '#f3ecd6'; g.lineWidth = 2.5; g.stroke(); }
+  if (poly.length) { g.beginPath(); poly.forEach((p,k) => g[k?'lineTo':'moveTo'](X(p),Y(p))); g.closePath(); g.strokeStyle = '#f3ecd6'; g.lineWidth = mini ? 1.5 : 2.5; g.stroke(); } if (mini) return;
   const f = loc(spot(holeOf(key)).g || H.g), fx = X(f), fy = Y(f); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(fx,fy); g.lineTo(fx,fy-26); g.stroke(); g.fillStyle = '#ff4b26'; g.beginPath(); g.moveTo(fx+1,fy-26); g.lineTo(fx+17,fy-21); g.lineTo(fx+1,fy-16); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(fx,fy,3,0,7); g.fill();
   g.fillStyle = 'rgba(243,236,214,.85)'; g.font = '600 13px B'; g.textAlign = 'center'; g.fillText('Anspiel',W/2,Hh-10); g.beginPath(); g.moveTo(W/2,Hh-40); g.lineTo(W/2-7,Hh-28); g.lineTo(W/2+7,Hh-28); g.fill(); };
 const openGreen = () => { const h = hole(); delete dlg.dataset.info; dlg.innerHTML = `<h3 tabindex="-1" autofocus style="outline:0">Grün ${nm(h.key)}</h3>${grHtml(h,true)}<button class="btn" data-a="close" style="width:100%">Zur Karte</button>`; dlg.showModal(); dlg.scrollTop = 0; requestAnimationFrame(() => drawGreen(h.key)); };
