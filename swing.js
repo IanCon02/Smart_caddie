@@ -195,12 +195,16 @@ const swLive = async () => {
   ghost(1); focusBtn(); swStat('Lade Bilderkennung …'); try { await swLoad(); } catch { swClose(); return toast('Bilderkennung lädt nicht'); }
   swArm('Stell dich in den Rahmen'); };
 const swArm = msg => { SW.st = 'wait'; SW.buf = []; ghost(1); count(0); quick(0); swStat(msg); cancelAnimationFrame(SW.raf); swLoop(); };
-const swLoop = () => { const v = $('swV'); let lastT = -1; const loop = () => { if (!['wait','count','rec'].includes(SW.st)) return; SW.raf = requestAnimationFrame(loop); if (v.readyState<2 || v.currentTime===lastT) return; lastT = v.currentTime;
+const swLoop = () => { const v = $('swV'); let lastT = -1; const loop = () => { if (!['wait','count','rec','pause'].includes(SW.st)) return; SW.raf = requestAnimationFrame(loop); if (v.readyState<2 || v.currentTime===lastT) return; lastT = v.currentTime;
     const now = performance.now(), r = SW.lm.detectForVideo(v,now), {W,H,g} = fitC(); g.clearRect(0,0,W,H);
-    if (!r.landmarks.length) { if (SW.st==='wait') swStat('Ich sehe dich noch nicht'); else if (SW.st==='count') swReset('Ganz ins Bild, auch Füße und Hände'); else if (SW.st==='rec' && now-SW.go>15000) swReset('Kein Schwung erkannt. Nochmal an den Ball'); return; }
-    const f = toF(r,now), T = torso(f); drawSk(g,f,W,H,() => SW.st==='rec' ? '#ff4b26' : '#fff',3.5,.85); SW.buf.push(f); SW.buf = SW.buf.filter(x => now-x.t<(SW.st==='rec'?20000:2500));
+    if (!r.landmarks.length) { if (SW.st==='pause') return; if (SW.st==='wait') swStat('Ich sehe dich noch nicht'); else if (SW.st==='count') swReset('Ganz ins Bild, auch Füße und Hände'); else if (SW.st==='rec' && now-SW.go>15000) swReset('Kein Schwung erkannt. Nochmal an den Ball'); return; }
+    const f = toF(r,now), T = torso(f);
+    /* Pause in der Serie: Arm über den Kopf heben und kurz halten heißt „weiter“ */
+    if (SW.st==='pause') { const up = Math.min(f.p[J.lw][1],f.p[J.rw][1]) < f.p[J.nose][1]-.15*T && Math.min(f.p[J.lw][2],f.p[J.rw][2])>-1;
+      if (up) { SW.upT ||= now; if (now-SW.upT>700) { SW.upT = 0; swArm('Bereit für den nächsten Schwung'); } } else SW.upT = 0; return; }
+    drawSk(g,f,W,H,() => SW.st==='rec' ? '#ff4b26' : '#fff',3.5,.85); SW.buf.push(f); SW.buf = SW.buf.filter(x => now-x.t<(SW.st==='rec'?20000:2500));
     const calm = ms => { const b = SW.buf.filter(x => now-x.t<ms); return b.length>6 && b.every(x => dst(hands(x),hands(f))<.07*T); };
-    if (SW.st==='wait') { const low = hands(f)[1]>hipM(f)[1]-.25*T;
+    if (SW.st==='wait') { const kn = (f.p[J.lk][1]+f.p[J.rk][1])/2, hy = hands(f)[1], low = hy>hipM(f)[1]-.25*T && hy<kn-.05*T;
       if (!visible(f)) swStat('Ganz in den Rahmen, auch Füße und Hände'); else if (!(calm(800) && low)) swStat('Stell dich ruhig an den Ball');
       else { SW.st = 'count'; SW.cs = now; SW.cn = 4; ghost(0); swRecStart(); swStat('Bleib so stehen'); } }
     if (SW.st==='count') { if (!visible(f)) return swReset('Ganz in den Rahmen, auch Füße und Hände');
@@ -215,16 +219,17 @@ const swRecStart = () => { SW.t0 = performance.now(); try { const mt = ['video/m
 const swFinish = async () => { const v = $('swV'), ar = (v.videoWidth||16)/(v.videoHeight||9), fr = SW.buf.filter(f => f.t>=SW.t0-200).map(f => ({...f, vt:Math.max(0,(f.t-SW.t0)/1000)}));
   if (SW.rec && SW.rec.state==='recording') await new Promise(ok => { SW.rec.onstop = ok; SW.rec.stop(); setTimeout(ok,1200); });
   const res = analyze(fr,ar); res.mirror = true; res.url = SW.chunks.length ? URL.createObjectURL(new Blob(SW.chunks,{type:SW.rec?.mimeType||'video/mp4'})) : null;
+  if (!window.CAD.S.swSeries) { if (!res.err) { swKeep(res); SW.session.push(res); } swShow(res); return; }
   if (res.err) { quick(null,res.err); return; }
   swKeep(res); SW.session.push(res); quick(res); };
 /* Kurzauswertung groß im Bild, aus ein paar Metern lesbar. Nach 6 Sekunden geht es von selbst weiter. */
 const quick = (res,err) => { const q = $('swQuick'); clearTimeout(SW.qT); if (res===0) { q.classList.remove('on'); return; }
   const S = window.CAD.S, foc = S.swFocus && res?.checks.find(c => c.k===S.swFocus), top = res?.checks.filter(c => !c.ok).sort((a,b) => b.s*b.w-a.s*a.w)[0];
   q.innerHTML = err ? `<b class="qe">Nicht erkannt</b><p>${err}</p>` : `<b class="${label(res.score)[1]}">${fmt(res.score)}</b><em>${label(res.score)[0]}</em><p>${foc ? `${foc.ok?'✓':'✗'} ${foc.t}: ${foc.v}` : top ? `${top.bad}` : 'Alles im grünen Bereich'}</p>`
-    +`<div class="qb">${err?'':'<button data-q="view">Ansehen</button>'}<button data-q="sum">Serie (${SW.session.length})</button><button data-q="next">Weiter</button></div>`;
-  q.classList.add('on'); swStat(err ? 'Gleich nochmal' : `Schwung ${SW.session.length}`); SW.qT = setTimeout(() => swArm('Bereit für den nächsten Schwung'),6000); };
+    +`<p class="qh">✋ Arm über den Kopf heben, dann geht es weiter</p><div class="qb">${err?'':'<button data-q="view">Ansehen</button>'}<button data-q="sum">Serie (${SW.session.length})</button><button data-q="next">Weiter</button></div>`;
+  q.classList.add('on'); swStat(err ? 'Nicht erkannt' : `Schwung ${SW.session.length}`); SW.st = 'pause'; SW.upT = 0; cancelAnimationFrame(SW.raf); swLoop(); };
 /* Fokus: nur auf einen Punkt achten */
-const focusBtn = () => { const S = window.CAD.S, c = CHK[S.swFocus]; $('swFoc').textContent = c ? `Fokus: ${c.t}` : 'Fokus: alles'; };
+const focusBtn = () => { const S = window.CAD.S, c = CHK[S.swFocus]; $('swFoc').textContent = c ? `Fokus: ${c.t}` : 'Fokus: alles'; $('swFoc').hidden = !S.swSeries; };
 const focusPick = () => { const S = window.CAD.S, p = $('swFocP'); clearTimeout(SW.qT); p.innerHTML = `<b>Worauf willst du achten?</b><button data-foc="" aria-pressed="${!S.swFocus}">Alles</button>${Object.entries(CHK).map(([k,c]) => `<button data-foc="${k}" aria-pressed="${S.swFocus===k}">${c.t}</button>`).join('')}`; p.classList.add('on'); };
 
 /* Video aus den Fotos: Bild für Bild durchgehen */
@@ -241,9 +246,9 @@ const swOpen = () => { handTxt(); swEl.classList.add('on'); swEl.classList.remov
 /* ---------- Auswertung ---------- */
 const PH = [['addr','Ansprechen'],['take','Ausholen'],['top','Oben'],['imp','Treffmoment'],['fin','Finish']];
 const fmt = n => String(n).replace('.',',');
-const swShow = res => { quick(0); clearTimeout(SW.qT); cancelAnimationFrame(SW.raf); SW.stream?.getTracks().forEach(t => t.stop()); SW.stream = null; const vv = $('swV'); vv.srcObject = null; if (res.url && vv.src!==res.url) vv.src = res.url;
+const swShow = res => { if (res.err && res.mirror==null) res.mirror = SW.mirror; quick(0); clearTimeout(SW.qT); cancelAnimationFrame(SW.raf); SW.stream?.getTracks().forEach(t => t.stop()); SW.stream = null; const vv = $('swV'); vv.srcObject = null; if (res.url && vv.src!==res.url) vv.src = res.url;
   SW.mirror = !!res.mirror; SW.res = res; SW.st = 'res'; swEl.classList.add('res'); swEl.classList.remove('sum'); swEl.classList.toggle('mir',SW.mirror); swEl.scrollTop = 0;
-  if (res.err) { swStat('Nicht erkannt'); $('swBody').innerHTML = `<p>${res.err}</p><div class="row"><button class="btn red" data-sw="again">Nochmal</button><button class="btn lt" data-sw="close">Schließen</button></div>`; bind(res); return; }
+  if (res.err) { swStat('Nicht erkannt'); SW.mirror = !!res.mirror; $('swBody').innerHTML = `<p>${res.err}</p><div class="row"><button class="btn red" data-sw="again">Nochmal</button><button class="btn lt" data-sw="close">Schließen</button></div>`; bind(res); return; }
   const ch = res.checks, bad = ch.filter(c => !c.ok).sort((a,b) => b.s*b.w-a.s*a.w), good = ch.filter(c => c.ok), [lb,lc] = label(res.score), top = bad[0];
   swStat(res.view==='face' ? 'Von vorne gefilmt' : 'Von hinten gefilmt');
   const areas = ['Kopf','Haltung','Drehung','Arme','Gewicht','Rhythmus'].map(a => { const l = ch.filter(c => c.area===a); if (!l.length) return ''; const w = l.filter(c => !c.ok).sort((x,y) => y.s-x.s)[0];
