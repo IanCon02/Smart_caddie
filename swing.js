@@ -190,9 +190,9 @@ const OUT = [['gerade','Gerade'],['slice','Slice'],['hook','Hook'],['top','Getop
 const swLive = async () => {
   if (EMBED || !navigator.mediaDevices?.getUserMedia) return toast('Die Kamera geht erst in der installierten Version. „Video aus Fotos“ geht auch hier.');
   if (!SW.session || Date.now()-(SW.sessT||0)>30*60e3) SW.session = []; SW.sessT = Date.now();
-  swOpen(); try { SW.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:60}},audio:false}); } catch { swClose(); return toast('Kamera ist gesperrt oder belegt'); }
+  swOpen(); try { SW.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60}},audio:false}); } catch { swClose(); return toast('Kamera ist gesperrt oder belegt'); }
   const v = $('swV'); v.removeAttribute('src'); v.srcObject = SW.stream; SW.mirror = true; swEl.classList.add('mir'); await v.play().catch(() => {});
-  ghost(1); focusBtn(); swStat('Lade Bilderkennung …'); try { await swLoad(); } catch { swClose(); return toast('Bilderkennung lädt nicht'); }
+  ghost(1); focusBtn(); swStat('Lade Bilderkennung …'); grGet(); try { await swLoad(); } catch { swClose(); return toast('Bilderkennung lädt nicht'); }
   swArm('Stell dich in den Rahmen'); };
 const swArm = msg => { SW.st = 'wait'; SW.buf = []; ghost(1); count(0); quick(0); swStat(msg); cancelAnimationFrame(SW.raf); swLoop(); };
 const swLoop = () => { const v = $('swV'); let lastT = -1; const loop = () => { if (!['wait','count','rec','pause'].includes(SW.st)) return; SW.raf = requestAnimationFrame(loop); if (v.readyState<2 || v.currentTime===lastT) return; lastT = v.currentTime;
@@ -200,36 +200,57 @@ const swLoop = () => { const v = $('swV'); let lastT = -1; const loop = () => { 
     if (!r.landmarks.length) { if (SW.st==='pause') return; if (SW.st==='wait') swStat('Ich sehe dich noch nicht'); else if (SW.st==='count') swReset('Ganz ins Bild, auch Füße und Hände'); else if (SW.st==='rec' && now-SW.go>15000) swReset('Kein Schwung erkannt. Nochmal an den Ball'); return; }
     const f = toF(r,now), T = torso(f);
     /* Pause in der Serie: Arm über den Kopf heben und kurz halten heißt „weiter“ */
-    if (SW.st==='pause') { const up = Math.min(f.p[J.lw][1],f.p[J.rw][1]) < f.p[J.nose][1]-.15*T && Math.min(f.p[J.lw][2],f.p[J.rw][2])>-1;
-      if (up) { SW.upT ||= now; if (now-SW.upT>700) { SW.upT = 0; swArm('Bereit für den nächsten Schwung'); } } else SW.upT = 0; return; }
+    if (SW.st==='pause') { drawSk(g,f,W,H,() => '#fff',3,.5); const up = Math.min(f.p[J.lw][1],f.p[J.rw][1]) < f.p[J.nose][1]-.15*T;
+      if (up) { SW.upT ||= now; if (now-SW.upT>700) { SW.upT = 0; return swArm('Bereit für den nächsten Schwung'); } } else SW.upT = 0;
+      if (now-(SW.gT||0)>220) { SW.gT = now; thumb(v,f).then(hit => { if (SW.st!=='pause') return; SW.th = hit ? (SW.th||0)+1 : 0; if (SW.th>=2) { SW.th = 0; swArm('Bereit für den nächsten Schwung'); } }); } return; }
     drawSk(g,f,W,H,() => SW.st==='rec' ? '#ff4b26' : '#fff',3.5,.85); SW.buf.push(f); SW.buf = SW.buf.filter(x => now-x.t<(SW.st==='rec'?20000:2500));
     const calm = ms => { const b = SW.buf.filter(x => now-x.t<ms); return b.length>6 && b.every(x => dst(hands(x),hands(f))<.07*T); };
-    if (SW.st==='wait') { const kn = (f.p[J.lk][1]+f.p[J.rk][1])/2, hy = hands(f)[1], low = hy>hipM(f)[1]-.25*T && hy<kn-.05*T;
+    if (SW.st==='wait') { const kn = (f.p[J.lk][1]+f.p[J.rk][1])/2, hy = hands(f)[1], low = hy>hipM(f)[1]-.3*T && hy<kn+.02*T;
       if (!visible(f)) swStat('Ganz in den Rahmen, auch Füße und Hände'); else if (!(calm(800) && low)) swStat('Stell dich ruhig an den Ball');
       else { SW.st = 'count'; SW.cs = now; SW.cn = 4; ghost(0); swRecStart(); swStat('Bleib so stehen'); } }
     if (SW.st==='count') { if (!visible(f)) return swReset('Ganz in den Rahmen, auch Füße und Hände');
       const k = 3-Math.floor((now-SW.cs)/1000); if (k!==SW.cn) { SW.cn = k; if (k>0) count(k); else { count('Los'); SW.st = 'rec'; SW.go = now; SW.swung = 0; swStat('Aufnahme läuft, schlag ab'); setTimeout(() => SW.st==='rec' && count(0),800); } } }
     else if (SW.st==='rec') { const hy = hands(f)[1], sy = shM(f)[1];
-      if (!SW.swung && hy<sy) SW.swung = 1; else if (SW.swung===1 && hy>hipM(f)[1]-.3*T) SW.swung = 2;
-      if (SW.swung===2 && calm(900) && now-SW.go>1200) { SW.st = 'done'; count(0); swStat('Werte aus …'); setTimeout(swFinish,200); }
+      if (!SW.swung && hy<sy) { SW.swung = 1; SW.upAt = now; } else if (SW.swung===1 && hy>hipM(f)[1]-.3*T) SW.swung = 2;
+      if (SW.swung && calm(900) && now-SW.upAt>900 && now-SW.go>1200) { SW.st = 'done'; count(0); swStat('Werte aus …'); setTimeout(swFinish,200); }
       else if (now-SW.go>15000) SW.swung ? (SW.st = 'done', swStat('Werte aus …'), setTimeout(swFinish,200)) : swReset('Kein Schwung erkannt. Nochmal an den Ball'); } };
   loop(); };
 const swReset = msg => { try { SW.rec?.state==='recording' && SW.rec.stop(); } catch {} SW.rec = null; swArm(msg); };
 const swRecStart = () => { SW.t0 = performance.now(); try { const mt = ['video/mp4','video/webm;codecs=vp9','video/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t)); SW.chunks = []; SW.rec = new MediaRecorder(SW.stream, mt ? {mimeType:mt} : undefined); SW.rec.ondataavailable = e => e.data.size && SW.chunks.push(e.data); SW.rec.start(); } catch { SW.rec = null; } };
 const swFinish = async () => { const v = $('swV'), ar = (v.videoWidth||16)/(v.videoHeight||9), fr = SW.buf.filter(f => f.t>=SW.t0-200).map(f => ({...f, vt:Math.max(0,(f.t-SW.t0)/1000)}));
   if (SW.rec && SW.rec.state==='recording') await new Promise(ok => { SW.rec.onstop = ok; SW.rec.stop(); setTimeout(ok,1200); });
-  const res = analyze(fr,ar); res.mirror = true; res.url = SW.chunks.length ? URL.createObjectURL(new Blob(SW.chunks,{type:SW.rec?.mimeType||'video/mp4'})) : null;
-  if (!window.CAD.S.swSeries) { if (!res.err) { swKeep(res); SW.session.push(res); } swShow(res); return; }
+  const url = SW.chunks.length ? URL.createObjectURL(new Blob(SW.chunks,{type:SW.rec?.mimeType||'video/mp4'})) : null;
+  let res = null; if (url) { const off = await offline(url,fr,Math.max(0,(SW.go-SW.t0)/1000-1.2)); if (off.length>=20) { const r2 = analyze(off,ar); if (!r2.err) res = r2; } }
+  if (!res) res = analyze(fr,ar); res.mirror = true; res.url = url;
   if (res.err) { quick(null,res.err); return; }
   swKeep(res); SW.session.push(res); quick(res); };
+/* Zweiter Durchgang: Das aufgenommene Video wird Bild für Bild (40 pro Sekunde) durch die Erkennung geschickt.
+   Live schafft das Handy oft nur 15 bis 25 Bilder pro Sekunde, und gerade der schnelle Abschwung fällt dann durchs Raster. */
+const offline = async (url,live,from) => { const v = SW.ov ||= Object.assign(document.createElement('video'),{muted:true,playsInline:true,preload:'auto'}); v.src = url;
+  const ok = await new Promise(res => { v.onloadeddata = () => res(true); v.onerror = () => res(false); setTimeout(() => res(false),4000); }); if (!ok) return [];
+  let dur = v.duration; if (!isFinite(dur)) { v.currentTime = 1e6; await new Promise(res => { v.onseeked = res; setTimeout(res,1500); }); dur = v.duration; } if (!isFinite(dur) || !dur) return [];
+  /* nur das Fenster um den Schwung: vom ruhigen Stehen bis kurz nach dem Finish */
+  const t0 = from ?? (live.length ? Math.max(0,live[0].vt-.1) : 0), t1 = Math.min(dur, live.length ? live[live.length-1].vt+.3 : dur), out = [], step = 1/40;
+  for (let t = t0; t<=t1; t += step) { v.currentTime = t; await new Promise(res => { const d = () => { v.removeEventListener('seeked',d); res(); }; v.addEventListener('seeked',d); setTimeout(d,500); });
+    const r = SW.lm.detectForVideo(v,performance.now()); if (r.landmarks.length) { const f = toF(r,t*1000); f.vt = t; out.push(f); }
+    swStat(`Werte aus … ${Math.round((t-t0)/((t1-t0)||1)*100)} %`); }
+  return out; };
 /* Kurzauswertung groß im Bild, aus ein paar Metern lesbar. Nach 6 Sekunden geht es von selbst weiter. */
 const quick = (res,err) => { const q = $('swQuick'); clearTimeout(SW.qT); if (res===0) { q.classList.remove('on'); return; }
   const S = window.CAD.S, foc = S.swFocus && res?.checks.find(c => c.k===S.swFocus), top = res?.checks.filter(c => !c.ok).sort((a,b) => b.s*b.w-a.s*a.w)[0];
   q.innerHTML = err ? `<b class="qe">Nicht erkannt</b><p>${err}</p>` : `<b class="${label(res.score)[1]}">${fmt(res.score)}</b><em>${label(res.score)[0]}</em><p>${foc ? `${foc.ok?'✓':'✗'} ${foc.t}: ${foc.v}` : top ? `${top.bad}` : 'Alles im grünen Bereich'}</p>`
-    +`<p class="qh">✋ Arm über den Kopf heben, dann geht es weiter</p><div class="qb">${err?'':'<button data-q="view">Ansehen</button>'}<button data-q="sum">Serie (${SW.session.length})</button><button data-q="next">Weiter</button></div>`;
+    +`<p class="qh">👍 Daumen hoch für den nächsten Schwung</p><div class="qb">${err?'':'<button data-q="view">Schwung analysieren</button>'}<button data-q="sum">Serie (${SW.session.length})</button><button data-q="next">Weiter</button></div>`;
   q.classList.add('on'); swStat(err ? 'Nicht erkannt' : `Schwung ${SW.session.length}`); SW.st = 'pause'; SW.upT = 0; cancelAnimationFrame(SW.raf); swLoop(); };
+/* Daumen hoch erkennen. Aus 3 bis 4 m ist die Hand im Bild winzig, deshalb schneiden wir den Bereich um das Handgelenk aus,
+   vergrößern ihn und geben nur diesen Ausschnitt an die Handgesten-Erkennung (MediaPipe Gesture Recognizer). */
+let GR = null, grLoad = null; const grGet = () => grLoad ||= (async () => { const {GestureRecognizer, FilesetResolver} = await import(MPB+'vision_bundle.mjs'); const fs = await FilesetResolver.forVisionTasks(MPB+'wasm');
+  for (const d of ['GPU','CPU']) { try { GR = await GestureRecognizer.createFromOptions(fs,{baseOptions:{modelAssetPath:MPB+'gesture_recognizer.task',delegate:d},runningMode:'IMAGE',numHands:1,minHandDetectionConfidence:.4}); return GR; } catch {} } })().catch(() => null);
+const thumb = async (v,f) => { if (!GR) { grGet(); return false; } const vw = v.videoWidth, vh = v.videoHeight, T = torso(f)*vh, c = SW.gc ||= Object.assign(document.createElement('canvas'),{width:224,height:224}), g = c.getContext('2d',{willReadFrequently:true});
+  for (const [w,e] of [[J.rw,J.re],[J.lw,J.le]]) { const W = f.p[w], E = f.p[e]; if (W[2]<.3) continue; const cx = (W[0]+(W[0]-E[0])*.35)*vw, cy = (W[1]+(W[1]-E[1])*.35)*vh, sz = Math.max(48,T*.75);
+    g.drawImage(v,cx-sz/2,cy-sz/2,sz,sz,0,0,224,224); try { const r = GR.recognize(c), top = r.gestures?.[0]?.[0]; if (top && top.categoryName==='Thumb_Up' && top.score>.55) return true; } catch {} }
+  return false; };
 /* Fokus: nur auf einen Punkt achten */
-const focusBtn = () => { const S = window.CAD.S, c = CHK[S.swFocus]; $('swFoc').textContent = c ? `Fokus: ${c.t}` : 'Fokus: alles'; $('swFoc').hidden = !S.swSeries; };
+const focusBtn = () => { const S = window.CAD.S, c = CHK[S.swFocus]; $('swFoc').textContent = c ? `Fokus: ${c.t}` : 'Fokus: alles'; };
 const focusPick = () => { const S = window.CAD.S, p = $('swFocP'); clearTimeout(SW.qT); p.innerHTML = `<b>Worauf willst du achten?</b><button data-foc="" aria-pressed="${!S.swFocus}">Alles</button>${Object.entries(CHK).map(([k,c]) => `<button data-foc="${k}" aria-pressed="${S.swFocus===k}">${c.t}</button>`).join('')}`; p.classList.add('on'); };
 
 /* Video aus den Fotos: Bild für Bild durchgehen */
@@ -339,5 +360,5 @@ const bind = res => { const v = $('swV');
   addEventListener('resize', () => SW.st==='res' && paint(SW.cur||0));
   SW.go(res.P.top); };
 
-window.SWING = {swLive, swFile, issuesHtml, analyze, CHK, pict, _show:r => { swOpen(); swShow(r); }, _quick:r => { swOpen(); SW.session ||= []; swKeep(r); SW.session.push(r); quick(r); }, _sum:() => swSum()};
+window.SWING = {swLive, swFile, issuesHtml, analyze, CHK, pict, _show:r => { swOpen(); swShow(r); }, _quick:r => { swOpen(); SW.session ||= []; swKeep(r); SW.session.push(r); quick(r); }, _sum:() => swSum(), _off:async (url) => { await swLoad(); return offline(url,[]); }, _gr:async () => { await grGet(); return !!GR; }};
 }
