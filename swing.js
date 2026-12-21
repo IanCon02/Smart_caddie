@@ -27,7 +27,7 @@ const tiltOf = f => Math.atan2(Math.abs(shM(f)[0]-hipM(f)[0]), hipM(f)[1]-shM(f)
 function median(a) { const b = [...a].sort((x,y) => x-y); return b.length ? b[b.length>>1] : 0; }
 
 /* ---------- Phasen ---------- */
-const phases = fr => {
+const phases = (fr,k = 1) => {
   const n = fr.length, H = fr.map(hands), T = median(fr.map(torso));
   const sp = H.map((h,i) => i ? dst(h,H[i-1])/Math.max(1e-3,(fr[i].t-fr[i-1].t)/1000) : 0);
   let pk = 1; for (let i = 1; i<n; i++) if (sp[i]>sp[pk]) pk = i;
@@ -35,8 +35,8 @@ const phases = fr => {
   const a0 = Math.max(0,st-8), ah = [median(H.slice(a0,st+1).map(h => h[0])),median(H.slice(a0,st+1).map(h => h[1]))];
   let s = st; while (s<pk && dst(H[s],ah)<.06*T) s++;
   let top = s; for (let i = s; i<=pk; i++) if (H[i][1]<H[top][1]) top = i;
-  let imp = Math.min(top+1,n-1); for (let i = top+1; i<n && fr[i].t-fr[top].t<1200; i++) if (dst(H[i],ah)<dst(H[imp],ah)) imp = i;
-  let fin = imp; while (fin<n-1 && fr[fin].t-fr[imp].t<1300) fin++;
+  let imp = Math.min(top+1,n-1); for (let i = top+1; i<n && fr[i].t-fr[top].t<1200*k; i++) if (dst(H[i],ah)<dst(H[imp],ah)) imp = i;
+  let fin = imp; while (fin<n-1 && fr[fin].t-fr[imp].t<1300*k) fin++;
   const take = Math.round((st+top)/2);
   return {addr:st, start:s, take, top, imp, fin, T, pk};
 };
@@ -76,9 +76,9 @@ const CHK = {
 /* 0 = passt, bis 1 = weit daneben */
 const sev = (v,lo,hi,sc) => v<lo ? clamp((lo-v)/sc,.25,1) : v>hi ? clamp((v-hi)/sc,.25,1) : 0;
 
-const analyze = (raw,ar) => {
+const analyze = (raw,ar,opt = {}) => {
   if (raw.length<15) return {err:'Zu kurz. Fang beim Ansprechen an und hör nach dem Finish auf.'};
-  const fr = smooth(norm(raw,ar)), P = phases(fr), T = P.T, A = fr[P.addr], Tp = fr[P.top], I = fr[P.imp], F = fr[P.fin];
+  const fr = smooth(norm(raw,ar)), P = phases(fr,opt.slow?6:1), T = P.T, A = fr[P.addr], Tp = fr[P.top], I = fr[P.imp], F = fr[P.fin];
   if (!(P.top>P.start && P.imp>P.top)) return {err:'Ich finde keinen vollständigen Schwung. Steh ganz im Bild, auch Füße und Hände.'};
   const shW = dst(A.p[J.ls],A.p[J.rs]), view = shW/T>.42 ? 'face' : 'dtl';
   const Rh = window.CAD.S.hand!=='L', lead = Rh ? {s:J.ls,e:J.le,w:J.lw,h:J.lh,a:J.la} : {s:J.rs,e:J.re,w:J.rw,h:J.rh,a:J.ra}, trail = Rh ? {h:J.rh,a:J.ra} : {h:J.lh,a:J.la};
@@ -103,7 +103,7 @@ const analyze = (raw,ar) => {
     const lo = ta-tiltOf(I); add('keep', sev(lo,-90,10,15), lo>2 ? `${Math.round(lo)}° aufgerichtet` : 'gehalten', {bad:'Oberkörper richtet sich zu früh auf'});
     const hh = (A.p[J.nose][1]-I.p[J.nose][1])/T; add('rise', sev(Math.abs(hh),-1,.12,.2), `${pc(Math.abs(hh))} der Rumpflänge ${hh>0?'höher':'tiefer'}`, {bad:hh>0?'Kopf kommt im Treffmoment hoch':'Kopf taucht im Treffmoment ab'});
   }
-  add('tempo', sev(tr,2,4.2,1.5), tr ? `${tr.toFixed(1).replace('.',',')} zu 1` : '–', {bad:tr<2?'Ausholen ist hastig':'Abschwung ist zögerlich'});
+  if (!opt.slow) add('tempo', sev(tr,2,4.2,1.5), tr ? `${tr.toFixed(1).replace('.',',')} zu 1` : '–', {bad:tr<2?'Ausholen ist hastig':'Abschwung ist zögerlich'});
   const end = fr.filter(f => f.t>=F.t-500 && f.t<=F.t+200), wob = end.length>3 ? Math.max(...end.map(f => dst(hipM(f),hipM(end[0]))))/T : 0;
   add('bal', sev(wob,-1,.12,.2), wob<.12 ? 'steht' : 'wackelt', {bad:'Finish wackelt'});
   /* Score: 10 minus gewichtete Abweichung, auf halbe Punkte gerundet */
@@ -190,7 +190,7 @@ const OUT = [['gerade','Gerade'],['slice','Slice'],['hook','Hook'],['top','Getop
 const swLive = async () => {
   if (EMBED || !navigator.mediaDevices?.getUserMedia) return toast('Die Kamera geht erst in der installierten Version. „Video aus Fotos“ geht auch hier.');
   if (!SW.session || Date.now()-(SW.sessT||0)>30*60e3) SW.session = []; SW.sessT = Date.now();
-  swOpen(); try { SW.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60}},audio:false}); } catch { swClose(); return toast('Kamera ist gesperrt oder belegt'); }
+  swOpen(); try { SW.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:120}},audio:false}); } catch { swClose(); return toast('Kamera ist gesperrt oder belegt'); }
   const v = $('swV'); v.removeAttribute('src'); v.srcObject = SW.stream; SW.mirror = true; swEl.classList.add('mir'); await v.play().catch(() => {});
   ghost(1); focusBtn(); swStat('Lade Bilderkennung …'); grGet(); try { await swLoad(); } catch { swClose(); return toast('Bilderkennung lädt nicht'); }
   swArm('Stell dich in den Rahmen'); };
@@ -254,14 +254,25 @@ const focusBtn = () => { const S = window.CAD.S, c = CHK[S.swFocus]; $('swFoc').
 const focusPick = () => { const S = window.CAD.S, p = $('swFocP'); clearTimeout(SW.qT); p.innerHTML = `<b>Worauf willst du achten?</b><button data-foc="" aria-pressed="${!S.swFocus}">Alles</button>${Object.entries(CHK).map(([k,c]) => `<button data-foc="${k}" aria-pressed="${S.swFocus===k}">${c.t}</button>`).join('')}`; p.classList.add('on'); };
 
 /* Video aus den Fotos: Bild für Bild durchgehen */
-const swFile = async file => { swOpen(); SW.mirror = false; const v = $('swV'); SW.url && URL.revokeObjectURL(SW.url); SW.url = URL.createObjectURL(file); v.src = SW.url; v.srcObject = null;
+/* Video aus den Fotos. Zuerst grob durchsehen, wo der Schwung ist, dann nur dort Bild für Bild.
+   Zeitlupen-Videos vom iPhone (120 oder 240 Bilder pro Sekunde) laufen langsamer ab. Dichtes Abtasten im langsamen Teil
+   heißt dann viele echte Bilder pro Sekunde Schwung, also deutlich schärfere Phasen. Den Rhythmus kann man so aber nicht messen. */
+const scanAt = async (v,t) => { v.currentTime = t; await new Promise(ok => { const d = () => { v.removeEventListener('seeked',d); ok(); }; v.addEventListener('seeked',d); setTimeout(d,800); });
+  const r = SW.lm.detectForVideo(v,performance.now()); return r.landmarks.length ? Object.assign(toF(r,t*1000),{vt:t}) : null; };
+const swFile = async (file,slow = false) => { swOpen(); SW.mirror = false; const v = $('swV'); SW.url && URL.revokeObjectURL(SW.url); SW.url = URL.createObjectURL(file); v.src = SW.url; v.srcObject = null;
   await new Promise((ok,no) => { v.onloadedmetadata = ok; v.onerror = no; }).catch(() => null); if (!v.duration) { swClose(); return toast('Video konnte nicht gelesen werden'); }
   swStat('Lade Bilderkennung …'); try { await swLoad(); } catch { swClose(); return toast('Bilderkennung lädt nicht'); }
-  const dur = Math.min(v.duration,20), step = v.duration>8 ? 1/20 : 1/30, fr = []; SW.st = 'file';
-  for (let t = 0; t<dur && SW.st==='file'; t += step) { v.currentTime = t; await new Promise(ok => { const d = () => { v.removeEventListener('seeked',d); ok(); }; v.addEventListener('seeked',d); setTimeout(d,800); });
-    const r = SW.lm.detectForVideo(v,Math.round(t*1000)+1+fr.length); if (r.landmarks.length) { const f = toF(r,t*1000); f.vt = t; fr.push(f); const {W,H,g} = fitC(); g.clearRect(0,0,W,H); drawSk(g,f,W,H,() => '#fff',3,.85); }
-    swStat(`Werte aus … ${Math.round(t/dur*100)} %`); }
-  if (SW.st!=='file') return; const res = analyze(fr,(v.videoWidth||16)/(v.videoHeight||9)); res.url = SW.url; res.mirror = false; if (!res.err) swKeep(res); swShow(res); };
+  SW.st = 'file'; const dur = Math.min(v.duration,90), cs = Math.max(.12,dur/160), coarse = [];
+  /* 1. grob: wo bewegen sich die Hände am meisten? */
+  for (let t = 0; t<dur && SW.st==='file'; t += cs) { const f = await scanAt(v,t); if (f) { coarse.push(f); const {W,H,g} = fitC(); g.clearRect(0,0,W,H); drawSk(g,f,W,H,() => '#fff',3,.85); } swStat(`Suche den Schwung … ${Math.round(t/dur*100)} %`); }
+  if (SW.st!=='file') return; let t0 = 0, t1 = Math.min(dur,20);
+  if (coarse.length>6) { const T = median(coarse.map(torso)), mv = coarse.map((f,i) => i ? dst(hands(f),hands(coarse[i-1])) : 0), top = coarse.reduce((b,f,i) => hands(f)[1]<hands(coarse[b])[1] ? i : b,0);
+    let a = top; while (a>0 && !(mv[a]<.04*T && (a<2 || mv[a-1]<.04*T))) a--; let e = top; while (e<coarse.length-1 && !(mv[e]<.04*T && (e>coarse.length-3 || mv[e+1]<.04*T)) || e<top+2) { if (e>=coarse.length-1) break; e++; }
+    t0 = Math.max(0,coarse[a].vt-(slow?1.5:1)); t1 = Math.min(dur,coarse[Math.min(coarse.length-1,e+1)].vt+(slow?1.5:1)); }
+  /* 2. fein: 40 Bilder je Sekunde Video, höchstens 700 */
+  const step = Math.max(1/40,(t1-t0)/700), fr = [];
+  for (let t = t0; t<=t1 && SW.st==='file'; t += step) { const f = await scanAt(v,t); if (f) { fr.push(f); if (fr.length%3===0) { const {W,H,g} = fitC(); g.clearRect(0,0,W,H); drawSk(g,f,W,H,() => '#fff',3,.85); } } swStat(`Werte aus … ${Math.round((t-t0)/((t1-t0)||1)*100)} %`); }
+  if (SW.st!=='file') return; const res = analyze(fr,(v.videoWidth||16)/(v.videoHeight||9),{slow}); res.url = SW.url; res.mirror = false; if (!res.err) swKeep(res); swShow(res); };
 const swOpen = () => { handTxt(); swEl.classList.add('on'); swEl.classList.remove('res','mir'); document.body.classList.add('swOn'); $('swBody').innerHTML = ''; $('swBub').hidden = true; ghost(0); count(0); const c = $('swC'); c.getContext('2d').clearRect(0,0,c.width,c.height); };
 
 /* ---------- Auswertung ---------- */
@@ -360,5 +371,5 @@ const bind = res => { const v = $('swV');
   addEventListener('resize', () => SW.st==='res' && paint(SW.cur||0));
   SW.go(res.P.top); };
 
-window.SWING = {swLive, swFile, issuesHtml, analyze, CHK, pict, _show:r => { swOpen(); swShow(r); }, _quick:r => { swOpen(); SW.session ||= []; swKeep(r); SW.session.push(r); quick(r); }, _sum:() => swSum(), _off:async (url) => { await swLoad(); return offline(url,[]); }, _gr:async () => { await grGet(); return !!GR; }};
+window.SWING = {swLive, swFile, swSlow:f => swFile(f,true), issuesHtml, analyze, CHK, pict, _show:r => { swOpen(); swShow(r); }, _quick:r => { swOpen(); SW.session ||= []; swKeep(r); SW.session.push(r); quick(r); }, _sum:() => swSum(), _off:async (url) => { await swLoad(); return offline(url,[]); }, _gr:async () => { await grGet(); return !!GR; }};
 }
