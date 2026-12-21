@@ -36,7 +36,7 @@ const SHARE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" strok
 const GEAR = '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg>';
 const DIRS = ['N','NO','O','SO','S','SW','W','NW'], DIRL = ['Norden','Nordost','Osten','Südost','Süden','Südwest','Westen','Nordwest'];
 
-const VER = '2026-12-20.12'; window.VERS = VER; /* muss zu version.json passen */
+const VER = '2026-12-21.13'; window.VERS = VER; /* muss zu version.json passen */
 const EMBED = window.self !== window.top || /claude/.test(location.hostname);
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -50,7 +50,13 @@ try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) S = {...S,...o}; }
 if (!S.inBag) { const old = {d:200,w3:185,w5:172,h4:162,i5:150,i6:140,i7:130,i8:120,i9:110,pw:98,gw:84,sw:70,lw:55}; S.inBag = [...SETS.half];
   if (S.bag) { S.inBag = CLUBS.map(c => c[0]).filter(k => S.bag[k]>0); if (S.bag.i7>0) S.i7 = S.bag.i7; for (const k in old) if (S.bag[k]>0 && S.bag[k]!==old[k] && k!=='i7') S.own[k] = S.bag[k]; delete S.bag; } }
 const has = c => S.inBag.includes(c[0]), loft = c => S.lofts[c[0]] ?? c[3], C7 = CLUBS.find(c => c[0]==='i7');
-const carry = c => c[0]==='i7' ? S.i7 : S.own[c[0]] ?? Math.round(S.i7*curve(loft(c))/curve(loft(C7))), deg = v => String(v).replace('.',',')+'°';
+/* Gemessene Weiten aus den GPS-Schlägen dieser und früherer Runden: von Ball zu Ball, mit dem Schläger, mit dem der Ball dort ankam. Gesamtweite, also mit Ausrollen. */
+let myD = null, myK = ''; const myDist = () => { const key = S.hist.length+'|'+Object.values(S.tr).reduce((s,T) => s+(T.b?.length||0),0); if (myD && key===myK) return myD; myK = key; const o = {};
+  const add = tr => { for (const T of Object.values(tr||{})) for (let i = 1; i<(T.b||[]).length; i++) { const c = T.b[i].c, d = dist(T.b[i-1].p,T.b[i].p); if (!c || c==='pt' || d<25 || d>330) continue; (o[c] ||= []).push(d); } };
+  add(S.tr); for (const x of S.hist) add(x.d?.tr);
+  myD = Object.fromEntries(Object.entries(o).map(([k,v]) => { const s = [...v].sort((a,b) => a-b), q = f => s[Math.min(s.length-1,Math.floor(f*(s.length-1)))]; return [k,{n:s.length,med:Math.round(q(.5)),lo:Math.round(q(.2)),hi:Math.round(q(.8))}]; })); return myD; };
+const measured = k => { if (S.useMy===false) return null; const m = myDist()[k]; return m && m.n>=5 ? m.med : null; };
+const carry = c => S.own[c[0]] ?? measured(c[0]) ?? (c[0]==='i7' ? S.i7 : Math.round(S.i7*curve(loft(c))/curve(loft(C7)))), deg = v => String(v).replace('.',',')+'°';
 if (!S.planV) { S.layer = 'plan'; S.planV = 1; delete S.osm; }
 if (!S.natV) { if (S.layer==='plan') S.layer = 'nat'; S.natV = 1; }
 S.tr ||= {}; S.friends ||= []; document.documentElement.classList.toggle('sun',!!S.sun);
@@ -244,7 +250,10 @@ const fit = force => {
   const b = new maplibregl.LngLatBounds(p,p).extend(s.g);
   map.fitBounds(b,{bearing:bear(p,s.g),pitch:d3?58:0,padding:{top:(d3?124:64)+TOPH(),bottom:150,left:64,right:20},maxZoom:19,duration:600});
 };
-const geoDraw = () => {
+/* Entfernung bis vor und über Bunker und Wasser auf der aktuellen Bahn, vom Spieler aus */
+let hzM = [];
+const hzDraw = () => { for (const m of hzM) m.remove(); hzM = []; if (!map || over || S.hzOff) return; const used = []; for (const z of hazards().filter(z => z.b>20).slice(0,6)) { const pt = map.project(z.c); if (used.some(u => Math.hypot(u.x-pt.x,u.y-pt.y)<34)) continue; used.push(pt); const e = mkEl('hzd '+z.k,`<i></i>${r0(z.f)}<small>${r0(z.b)}</small>`); e.title = `${z.t}: vorne ${r0(z.f)} m, hinten ${r0(z.b)} m`; hzM.push(new maplibregl.Marker({element:e}).setLngLat(z.c).addTo(map)); } };
+const geoDraw = () => { hzDraw();
   if (!mapReady) return; const f = [], poly = (k,c) => f.push({type:'Feature',properties:{k},geometry:{type:'Polygon',coordinates:[[...c,c[0]]]}}), line = (k,c) => f.push({type:'Feature',properties:{k},geometry:{type:'LineString',coordinates:c}});
   const s = spot(), p = player(), put = (m,c,txt) => { if (!c) { m.remove(); return; } m.setLngLat(c).addTo(map); if (txt!=null) m.getElement().textContent = txt; };
   if (badKey !== S.combo+S.tee) badges(); for (const k in bad) bad[k].getElement().classList.toggle('cur',k===hole().key); $('v-map').classList.toggle('over',over); mask();
@@ -263,7 +272,7 @@ const PL = (() => { const o = {holes:{},tr:[]}; for (const k of ['fw','gr','te',
   for (const k in PLATZ.ho) { const q = PLATZ.ho[k], line = dec(q.l), c = dec(q.c), fw = o.fw[q.f], poly = o.gr[q.g], g = mean(poly), t = {}; for (const c in CS(k).tees) t[c] = q.t[c] ? dec(q.t[c])[0] : along([...line.slice(0,-1),g],CS(k).loops[k[0]].len[c][hn(k)]); o.holes[k] = {t,g,poly,line,c,fw}; } return o; })();
 const hazards = () => {
   const p = player(), s = spot(); if (!p||!s.g) return []; const br = bear(p,target||s.g), D = dist(p,s.g), out = [];
-  for (const [k,t] of [['bu','Bunker'],['wa','Wasser']]) for (const c of PL[k]) { const a = dens(c).map(q => { const d = dist(p,q), w = (bear(p,q)-br)*rad; return [d*Math.cos(w),d*Math.sin(w),d]; }).filter(v => v[0]>5 && Math.abs(v[1])<32 && v[0]<D+30); if (a.length) { const x = mean(a.map(v=>[v[1],0]))[0]; out.push({t,f:Math.min(...a.map(v=>v[2])),b:Math.max(...a.map(v=>v[2])),s:x>7?'rechts':x<-7?'links':'in der Linie'}); } }
+  for (const [k,t] of [['bu','Bunker'],['wa','Wasser']]) for (const c of PL[k]) { const a = dens(c).map(q => { const d = dist(p,q), w = (bear(p,q)-br)*rad; return [d*Math.cos(w),d*Math.sin(w),d]; }).filter(v => v[0]>5 && Math.abs(v[1])<32 && v[0]<D+30); if (a.length) { const x = mean(a.map(v=>[v[1],0]))[0]; out.push({t,k,f:Math.min(...a.map(v=>v[2])),b:Math.max(...a.map(v=>v[2])),s:x>7?'rechts':x<-7?'links':'in der Linie',c:[c.reduce((s,q) => s+q[0],0)/c.length,c.reduce((s,q) => s+q[1],0)/c.length]}); } }
   return out.sort((a,b) => a.f-b.f);
 };
 
@@ -429,10 +438,15 @@ const svgDir = sh => { const W = 340, H = 270, mx = Math.max(100,Math.ceil(Math.
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Streuung: Abweichung quer zur Ideallinie und Schlagweite"><rect x="${X(-15)}" y="10" width="${X(15)-X(-15)}" height="${H-36}" fill="var(--field)"/>${[...Array(mx/50)].map((_,i) => `<path d="M16 ${Y((i+1)*50)}H${W-16}" stroke="var(--line)"/><text x="0" y="${Y((i+1)*50)-5}">${(i+1)*50} m</text>`).join('')}<path d="M${W/2} 10V${H-26}" stroke="var(--mute)" stroke-width="2" stroke-dasharray="5 4"/>${[-40,-20,20,40].map(v => `<text x="${X(v)}" y="${H-8}" text-anchor="middle">${Math.abs(v)}</text>`).join('')}<text x="${W/2}" y="${H-8}" text-anchor="middle">Linie</text>${sh.map((s,i) => `<g data-sx="${i}"><circle cx="${X(s.v.lat).toFixed(1)}" cy="${Y(s.d).toFixed(1)}" r="13" fill="transparent"/><circle cx="${X(s.v.lat).toFixed(1)}" cy="${Y(s.d).toFixed(1)}" r="4.5" fill="var(--flag)" stroke="var(--bg)" stroke-width="1.5"/></g>`).join('')}</svg>`; };
 const svgTrend = q => { const W = 340, H = 170, v = q.map(x => x.p18), lo = Math.floor(Math.min(0,...v)/10)*10, hi = Math.ceil(Math.max(10,...v)/10)*10, X = i => q.length>1 ? 34+i*(W-74)/(q.length-1) : W/2, Y = y => 14+(hi-y)/(hi-lo)*(H-44), st = (hi-lo)>40?20:10, g = []; for (let y=lo;y<=hi;y+=st) g.push(y);
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Schläge über Par je Runde, umgerechnet auf 18 Loch">${g.map(y => `<path d="M30 ${Y(y)}H${W-10}" stroke="${y?'var(--line)':'var(--mute)'}"/><text x="26" y="${Y(y)+4.5}" text-anchor="end">${y?(y>0?'+':'−')+Math.abs(y):'Par'}</text>`).join('')}<path d="M${v.map((y,i) => X(i).toFixed(1)+' '+Y(y).toFixed(1)).join('L')}" fill="none" stroke="var(--flag)" stroke-width="2"/>${v.map((y,i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="4.5" fill="var(--flag)" stroke="var(--bg)" stroke-width="2"/>${i===v.length-1?`<text class="hv" x="${X(i)}" y="${Y(y)-11}" text-anchor="middle">${y>=0?'+':'−'}${r0(Math.abs(y))}</text>`:''}${i===0||i===v.length-1||q.length<6?`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${esc(q[i].date)}</text>`:''}`).join('')}</svg>`; };
-const swIss = () => window.SWING ? SWING.issuesHtml() : '';
+const swIss = () => (window.SWING ? SWING.issuesHtml() : '')+myHtml();
+const myHtml = () => { const M = myDist(), L = CLUBS.filter(c => M[c[0]]); if (!L.length) return `<section><h3>Deine Schlägerweiten</h3><p class="mute">Speicherst du auf der Runde deine Bälle per GPS, misst die App hier, wie weit du mit jedem Schläger wirklich schlägst. Ab fünf Schlägen nimmt sie den Wert für die Empfehlung.</p></section>`;
+  const mx = Math.max(...L.map(c => M[c[0]].hi))+10;
+  return `<section><h3>Deine Schlägerweiten</h3><p class="mute">Gemessen aus deinen GPS-Schlägen, mit Ausrollen. Balken: die mittleren 60 % deiner Schläge. Ab fünf Schlägen nutzt die Empfehlung deinen Wert.</p><div class="myd">${L.map(c => { const m = M[c[0]]; return `<div><span>${c[1]}<small>${m.n}×</small></span><div class="myb"><i style="left:${m.lo/mx*100}%;width:${Math.max(2,(m.hi-m.lo)/mx*100)}%"></i><b style="left:${m.med/mx*100}%"></b></div><em>${m.med} m</em></div>`; }).join('')}</div>
+  <label class="swfull" style="margin-top:10px"><input type="checkbox" id="useMy" ${S.useMy===false?'':'checked'}> Gemessene Weiten für die Empfehlung nutzen</label></section>`; };
+document.addEventListener('change', e => { if (e.target.id==='useMy') { S.useMy = e.target.checked; save(); draw(); } });
 const drawStats = () => { const real = [...S.hist.filter(x => x.d).map(x => ({...x.d,date:x.date.replace(/(\d+\.\d+\.)\d{4}$/,'$1')})).reverse()]; if (S.sc[0] && Object.keys(S.sc[0]).length || Object.values(S.tr).some(T => T.b.length>1)) real.push({...roundNow(),date:'jetzt'});
   const base = sF.demo ? demoRounds() : real, rs = sF.r==='last' ? base.slice(-1) : sF.r==='five' ? base.slice(-5) : base, ms = rs.map(R => ({...measure(R),date:R.date})), all = ms.flatMap(m => m.sh), dirA = all.filter(s => s.v && s.d>=40), used = CLUBS.filter(c => all.some(s => s.c===c[0])), dir = dirA.filter(s => !sF.c || s.c===sF.c), pts = dir.slice(-60);
-  const head = `<div class="sh0"><h2>Statistik</h2><button class="gear" data-a="set" aria-label="Einstellungen">${GEAR}</button></div>${sF.demo?'<p class="dm">Beispieldaten, nicht deine Runden <button data-sd="0">Ausblenden</button></p>':''}`;
+  const head = `<div class="sh0"><h2>Mein Spiel</h2><button class="gear" data-a="set" aria-label="Einstellungen">${GEAR}</button></div>${sF.demo?'<p class="dm">Beispieldaten, nicht deine Runden <button data-sd="0">Ausblenden</button></p>':''}`;
   if (!base.length) { $('stats').innerHTML = head+swIss()+`<h3 style="margin-top:22px">Noch keine Daten</h3><p style="margin-top:8px">Spiel eine Runde und bestätige deine Bälle, wenn die App danach fragt. Dann siehst du hier, wie weit und in welche Richtung du schlägst und ob du besser wirst.</p><div class="row" style="margin-top:16px"><button class="btn red" data-sd="1">Beispiel ansehen</button></div>`; return; }
   const full = ms.filter(m => m.n>=6), last3 = full.slice(-3), old = full.slice(0,-3), tr = last3.length===3 && old.length ? avgOf(last3.map(m => m.p18))-avgOf(old.map(m => m.p18)) : null, Lf = dir.filter(s => s.v.ang<-4).length, Rt = dir.filter(s => s.v.ang>4).length, St = dir.length-Lf-Rt, ml = avgOf(dir.map(s => s.v.lat)), pc = v => dir.length?r0(v/dir.length*100):0;
   const verdict = dir.length<8 ? `Erst ${dir.length} ${dir.length===1?'Schlag':'Schläge'}. Ab etwa 8 wird ein Muster sichtbar.` : Math.abs(ml)<4 && Math.abs(Lf-Rt)<dir.length*.2 ? 'Keine klare Seite. Deine Schläge verteilen sich um die Linie.' : `Du landest im Schnitt ${r0(Math.abs(ml))} m zu weit ${ml>0?'rechts':'links'}. Ziel beim nächsten Mal etwas weiter ${ml>0?'links':'rechts'}.`;
@@ -521,7 +535,7 @@ const focusOn = (x,y,s) => { V.s = s; V.x = cv.clientWidth/2-x*s; V.y = cv.clien
 const exifF35 = async file => { try { const v = new DataView(await file.slice(0,262144).arrayBuffer()); if (v.getUint16(0)!==0xFFD8) return 0; let o = 2; while (o < v.byteLength-10) { const m = v.getUint16(o), l = v.getUint16(o+2); if (m===0xFFE1 && v.getUint32(o+4)===0x45786966) { const t = o+10, le = v.getUint16(t)===0x4949, u2 = a => v.getUint16(a,le), u4 = a => v.getUint32(a,le), find = (ifd,tag) => { const n = u2(ifd); for (let i=0;i<n;i++) { const e = ifd+2+i*12; if (u2(e)===tag) return e; } return 0; }, a = find(t+u4(t+4),0x8769); if (!a) return 0; const b = find(t+u4(a+8),0xA405); return b ? u2(b+8) : 0; } if ((m&0xFF00)!==0xFF00) return 0; o += 2+l; } } catch {} return 0; };
 const loadFile = async file => { const f35 = await exifF35(file), im = new Image(), u = URL.createObjectURL(file); im.src = u; await im.decode(); return {img:im,w:im.naturalWidth,h:im.naturalHeight,f35:f35||26,exif:!!f35,src:'cam',pitch:null}; };
 const fpx = p => p.fx || p.f35/DIAG*Math.hypot(p.w,p.h)*(S.cal[p.src]||1);
-const camUi = o => { $('camHome').style.display = o.home?'block':'none'; $('video').style.display = o.live?'block':'none'; cv.style.display = o.photo?'block':'none'; $('chud').style.display = o.home?'none':'flex'; $('cbot').style.display = o.bot?'block':'none'; for (const k of ['shut','aim']) $(k).style.display = o.live?'block':'none'; $('tilt').style.display = o.live&&oriOn?'block':'none'; $('zoomBox').style.display = o.live?'block':'none'; };
+const camUi = o => { $('camHome').style.display = o.home?'block':'none'; $('video').style.display = o.live?'block':'none'; cv.style.display = o.photo?'block':'none'; $('chud').style.display = o.home?'none':'flex'; $('cbot').style.display = o.bot?'block':'none'; for (const k of ['cgal','cflip']) $(k).style.display = o.live?'grid':'none'; for (const k of ['shut','aim']) $(k).style.display = o.live?'block':'none'; $('tilt').style.display = o.live&&oriOn?'block':'none'; $('zoomBox').style.display = o.live?'block':'none'; };
 const closeCam = () => { stopLive(); C = null; V.img = null; camUi({home:true}); };
 const stopLive = () => { if (live) { live.getTracks().forEach(t => t.stop()); live = null; $('video').srcObject = null; } };
 const hint = t => $('chint').textContent = t;
@@ -561,7 +575,11 @@ const demoPic = n => { const W=2000,H=1500,f=3000,c=document.createElement('canv
   const az = Math.atan((mx-1000)/f), a1 = Math.atan((1180-1000)/f), t1 = Math.atan((930-1000)/f), tx = n===1 ? 930 : 1000+f*Math.tan(az+(t1-a1)-(Math.atan(6/142)-Math.atan(6/5000))), px = 2.13*f/142; g.fillStyle='#fff'; g.fillRect(tx-1.5,1000-px,3,px); g.fillStyle='#ff4b26'; g.beginPath(); g.moveTo(tx+1,1000-px); g.lineTo(tx+19,1000-px+6); g.lineTo(tx+1,1000-px+13); g.fill();
   return {img:c,w:W,h:H,fx:f,src:'demo',pitch:null}; };
 $('try1').onclick = () => begin('one',demoPic(1)); $('try2').onclick = () => { begin('two',demoPic(1)); C.bg = 5000; };
-$('cx').onclick = closeCam;
+$('cx').onclick = () => { closeCam(); show(camBack||'map'); };
+/* Kamera wie beim iPhone: hinten misst, vorne trainiert. Gewechselt wird mit dem Dreh-Symbol. */
+let camBack = 'map'; const camOpen = m => { S.camMode = m; save(); if (view!=='cam') camBack = view; if (m==='swing') { if (view==='cam') { closeCam(); show(camBack); } SWING.swLive(); return; } show('cam'); if (!EMBED && navigator.mediaDevices?.getUserMedia) $('live').click(); };
+$('cflip').onclick = () => { closeCam(); show(camBack||'map'); camOpen('swing'); };
+$('cgal').onclick = () => $('f3').click();
 $('live').onclick = async () => {
   if (EMBED || !navigator.mediaDevices?.getUserMedia) return toast('Der Live-Sucher geht erst in der installierten Version. „Ein Foto“ funktioniert auch hier.');
   await startOri(); try { live = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false}); } catch { return toast('Kamera ist gesperrt oder belegt'); }
@@ -572,8 +590,8 @@ $('shut').onclick = () => { const v = $('video'), c = document.createElement('ca
 $('flagH').onchange = e => { S.flagH = clamp(num(e.target.value)||2.13,1,4); e.target.value = S.flagH; save(); };
 
 /* ---------- Navigation und Dialoge ---------- */
-const show = v => { if (view==='cam' && v!=='cam') closeCam(); view = v; for (const k of ['map','cam','club','score','stats']) { $('v-'+k).classList.toggle('on',k===v); const b = $('n-'+k); k===v ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current'); } if (v==='club') buildClub(); if (v==='score') drawScore(); if (v==='stats') drawStats(); if (v==='cam') closeCam(); if (v==='map' && map) map.resize(); draw(); if (v==='map') fit(); if (v!=='map'&&v!=='cam') $('v-'+v).scrollTop = 0; };
-document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); };
+const show = v => { if (view==='cam' && v!=='cam') closeCam(); view = v; for (const k of ['map','cam','club','score','stats']) { $('v-'+k).classList.toggle('on',k===v); const b = $('n-'+k); if (b) k===v ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current'); } if (v==='club') buildClub(); if (v==='score') drawScore(); if (v==='stats') drawStats(); if (v==='cam') closeCam(); if (v==='map' && map) map.resize(); draw(); if (v==='map') fit(); if (v!=='map'&&v!=='cam') $('v-'+v).scrollTop = 0; };
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.v==='home') openStart(1); else if (b.dataset.v==='cam') camOpen(S.camMode||'dist'); else show(b.dataset.v); };
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1); $('rec').onclick = () => show('club'); $('wind').onclick = async () => { if (S.compass && !oriOn && !EMBED) await startOri(); setUp(S.mapUp==='north'?'hole':'north'); };
 const setUp = u => { S.mapUp = u; save(); draw(); fit(true); toast(u==='north' ? (heading==null && !oriOn ? 'Karte genordet: Norden ist oben' : 'Karte genordet, sie dreht sich mit dir') : 'Spielrichtung ist oben, nur der Kompass dreht sich'); };
 /* iOS erlaubt den Kompass nur nach einem Tippen: beim ersten Tipp auf der Karte einmal fragen */
@@ -586,11 +604,8 @@ $('iBtn').onclick = () => openInfo();
    for (const x of [$('plate'),$('rec')]) { x.classList.add(s>0?'swl':'swr'); setTimeout(() => x.classList.remove('swl','swr'),180); } go(s); },{passive:true}); }
   addEventListener('click', e => { if (Date.now()-swAt<400 && e.target.closest('.top,#plate,#rec')) { e.stopPropagation(); e.preventDefault(); } },true); }
 $('grBtn').onclick = () => openGreen();
-/* Kamera: hinten Entfernung messen, vorne Schwung filmen */
-const camMode = m => { S.camMode = m; save(); for (const b of document.querySelectorAll('[data-cm]')) b.setAttribute('aria-pressed',b.dataset.cm===m); $('camDist').hidden = m!=='dist'; $('camSwing').hidden = m!=='swing'; $('swHand').innerHTML = [['R','Rechtshänder'],['L','Linkshänder']].map(([k,t]) => `<button data-hand="${k}" aria-pressed="${(S.hand||'R')===k}">${t}</button>`).join(''); };
-document.addEventListener('click', e => { const b = e.target.closest('[data-cm],[data-hand],[data-swv],#swGo,#swLive'); if (!b) return; if (b.dataset.cm) camMode(b.dataset.cm); else if (b.dataset.swv) { S.swView = b.dataset.swv; save(); camMode('swing'); } else if (b.dataset.hand) { S.hand = b.dataset.hand; save(); camMode('swing'); } else if (b.id==='swGo') { show('cam'); camMode('swing'); } else if (b.id==='swLive') SWING.swLive(); });
+document.addEventListener('click', e => { if (e.target.closest('#swGo')) camOpen('swing'); });
 $('swFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) SWING.swFile(f); });
-setTimeout(() => camMode(S.camMode||'dist'));
 $('gearBtn').innerHTML = GEAR; $('gearBtn').onclick = () => openSet();
 $('plate').onclick = e => { if (e.target.closest('button')) return; over = false; if (map) flat(); if (meas) { meas = null; draw(); } fit(true); };
 dlg.addEventListener('click', e => { if (e.target===dlg) dlg.close(); });
@@ -698,10 +713,15 @@ const stFoot = (next,back) => { $('stFoot').innerHTML = stEdit ? '<button class=
 const stDraw = () => { const b = $('stBody'), me = S.players[0], ix = STEPS.findIndex(s => s[0]===stStep); $('stTabs').innerHTML = stEdit || ix<0 ? '' : STEPS.map((s,k) => `<span class="${k<=ix?'on':''}">${s[1]}</span>`).join('');
   if (stStep==='me') { b.innerHTML = `<h2>Wer spielt?</h2><p class="mute">Das fragt die App nur einmal. Alles bleibt auf diesem Handy, du brauchst kein Konto.</p><label class="f" style="margin-top:16px">Dein Name<input id="meName" maxlength="14" autocomplete="given-name" value="${me.name==='Ich'?'':esc(me.name)}" placeholder="Name"></label><label class="f" style="margin-top:14px">Deine Spielvorgabe<input id="meHcp" type="number" inputmode="numeric" value="${me.hcp}"></label><p class="mute" style="margin-top:8px">Die steht im Clubhaus oder in deiner Golf-App. Weißt du sie nicht, nimm dein Handicap gerundet.</p><h3>Wo schlägst du meistens ab?</h3><div class="chips">${Object.entries(TEES).map(([k,v]) => `<button data-stt="${k}" aria-pressed="${k===S.tee}">${v}</button>`).join('')}</div>`; stFoot('<button class="btn red" data-st="bag">Weiter</button>'); }
   else if (stStep==='map') { b.innerHTML = `<h2>Was soll die Karte zeigen?</h2><p class="mute">Du kannst das später in den Einstellungen ändern.</p><div class="mps">${MODES.map(([k,n,t]) => `<button data-mm="${k}" aria-pressed="${S.mapMode===k}">${mini('C4',{mode:k,w:118,hh:250})}<b>${n}</b><span>${t}</span></button>`).join('')}</div>`; stFoot('<button class="btn red" data-st="course">Fertig</button>','bag'); }
-  else if (stStep==='course') { const near = nearC(), played = S.sc.some(x => x && Object.keys(x).length), cs = Object.values(COURSES).sort((x,y) => (y===near)-(x===near));
-    b.innerHTML = `${played?`<button class="btn lt" data-st="resume" style="width:100%;margin-bottom:18px">Runde fortsetzen bei ${nm(hole().key)}</button>`:''}<h2>Wo spielst du heute${me.name==='Ich'?'':', '+esc(me.name)}?</h2>
-    <div class="cpk">${cs.map(c => `<button data-stpick="${c.id}" aria-label="${c.name} in ${c.ort} wählen"><img src="${c.img}" alt="" loading="eager" decoding="async"><span class="cpt">${near===c?'<i>Du bist hier</i>':''}<b>${c.name}</b><span>${c.ort} · ${c.sub}</span></span></button>`).join('')}</div>
-    <p class="mute" style="margin-top:12px">Luftbilder © LGL, www.lgl-bw.de, dl-de/by-2-0</p>`; stFoot(''); }
+  else if (stStep==='course') { const near = nearC(), played = S.sc.some(x => x && Object.keys(x).length), cs = Object.values(COURSES).sort((x,y) => (y===near)-(x===near)), hr = new Date().getHours();
+    const tile = (k,t,d,ic) => `<button class="hubt" data-hub="${k}"><span class="hubi">${ic}</span><b>${t}</b><span>${d}</span></button>`;
+    b.innerHTML = `<h2>${hr<11?'Guten Morgen':hr<18?'Hallo':'Guten Abend'}${me.name==='Ich'?'':', '+esc(me.name)}</h2>
+    ${played?`<button class="hubr" data-st="resume"><span><b>Runde fortsetzen</b><span>${rl(S.combo)} · Loch ${nm(hole().key)}</span></span><em>›</em></button>`:''}
+    <div class="hubc" aria-label="Plätze, zum Wechseln wischen">${cs.map(c => `<div class="hubk"><img src="${c.img}" alt="" decoding="async"><div class="cpt">${near===c?'<i>Du bist hier</i>':''}<b>${c.name}</b><span>${c.ort} · ${c.sub}</span><button class="btn red" data-stpick="${c.id}">Runde starten</button></div></div>`).join('')}</div>
+    <div class="hubdots">${cs.map((c,k) => `<i class="${k?'':'on'}"></i>`).join('')}</div>
+    <div class="hubg">${tile('swing','Schwung trainieren','Frontkamera, Score und Tipps',ICON_SWING)}${tile('dist','Entfernung messen','Fahne anpeilen mit der Kamera',ICON_FLAG)}${tile('stats','Mein Spiel','Statistik, Baustellen, Schlägerweiten',ICON_STATS)}</div>
+    <p class="mute" style="margin-top:14px">Luftbilder © LGL, www.lgl-bw.de, dl-de/by-2-0</p>`; stFoot('');
+    const hc = b.querySelector('.hubc'); hc.onscroll = () => { const k = Math.round(hc.scrollLeft/(hc.firstElementChild.offsetWidth+12)); b.querySelectorAll('.hubdots i').forEach((x,j) => x.classList.toggle('on',j===k)); }; }
   else if (stStep==='round') { const SC = CS(stCombo), near = nearC(), o = stHoles(), h = o[stI]||o[0], played = S.sc.some(x => x && Object.keys(x).length);
     b.innerHTML = `${played?`<button class="btn lt" data-st="resume" style="width:100%;margin-bottom:18px">Runde fortsetzen bei ${nm(hole().key)}</button>`:''}<h2>Welche Löcher spielst du?</h2>
     <button class="cban" data-st="course" aria-label="Platz wechseln, gewählt ist ${SC.name}"><img src="${SC.img}" alt=""><span><b>${SC.name}</b><span>${near===SC?'Du bist hier':SC.ort}</span></span><em>Wechseln</em></button>
@@ -737,6 +757,9 @@ st.addEventListener('click', e => { const b = e.target.closest('button'); if (!b
   else if (['me','bag','map','round','course'].includes(d.st)) { meSave(); if ((d.st==='round'||d.st==='course') && !S.inBag.length) return toast('Wähl mindestens einen Schläger'); if (d.st==='round'||d.st==='course') { S.setup = 1; save(); navigator.storage?.persist?.().catch(()=>{}); } const k = [stCombo,stI]; stStep = d.st; [stCombo,stI] = k; stDraw(); $('stBody').scrollTop = 0; } else if (d.st==='bagonce') { const k = [stCombo,stI]; stStep = 'bag'; stEdit = true; stRet = k; stDraw(); $('stBody').scrollTop = 0; }
   else if (d.st==='resume') { S.started = Date.now(); save(); if (S.gps) setGps(true,true); stClose(); show('map'); } else if (d.st==='done') { meSave(); save(); if (stRet) { [stCombo,stI] = stRet; stRet = null; stEdit = false; stStep = 'round'; stDraw(); return; } stClose(); if (view==='club') buildClub(); if (view==='score') drawScore(); }
   else if (d.st==='go') { if (!S.inBag.length) return toast('Wähl mindestens einen Schläger'); if (S.compass && !EMBED) startOri(); archive(); nope = null; S.combo = stCombo; S.i = stI; S.started = Date.now(); target = null; meas = null; photo = {}; plan = {}; lastFit = ''; save(); if (S.gps) setGps(true,true); stClose(); show('map'); fit(true); } });
+const ICON_SWING = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.5" r="2"/><path d="M12 7v7l-3 7M12 14l3 7M12 9l-5 3M12 9l6-4"/></svg>', ICON_FLAG = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4l12 4-12 4"/><path d="M14 18h6M17 15v6"/></svg>', ICON_STATS = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>';
+/* Hub-Kacheln: Schwung, Messen, Mein Spiel */
+document.addEventListener('click', e => { const b = e.target.closest('[data-hub]'); if (!b) return; const k = b.dataset.hub; stClose(); if (k==='swing') camOpen('swing'); else if (k==='dist') camOpen('dist'); else show('stats'); });
 const stClose = () => { st.classList.remove('on'); draw(); if (view==='map' && map) { map.resize(); fit(true); } };
 $('bagBtn').onclick = () => openStart('bag',true);
 
@@ -768,5 +791,5 @@ upCheck(); try { const t = JSON.parse(sessionStorage.getItem('upd')||'null'); if
 if (!EMBED && location.protocol==='https:') { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; const a = document.createElement('link'); a.rel = 'apple-touch-icon'; a.href = 'icon.png'; document.head.append(l,a); navigator.serviceWorker?.register('sw.js').catch(()=>{}); }
 window.__t = {COURSES,order:()=>order(),nm,ori:e=>ori(e),heading:()=>heading,G,gpsOk,gpsErr,ideal:(k,t)=>ideal(k,t),dirOf:(...x)=>dirOf(...x),drawStats:()=>drawStats(),setG:(p,ac=4)=>{gpsOn=true;G.st='ok';G.t=Date.now();G.raw={p,a:ac};gps={p,a:ac};ballTick();draw();},tick:()=>{still.t-=9000;ballTick();draw();},openEval,roundNow,mini,map:()=>map,PL,fit,hazards,state:()=>({S,meas,C,V}),ranges,calc,player,spot};
 /* Für swing.js: was die Schwunganalyse aus der App braucht */
-window.CAD = {get S() { return S; }, get view() { return view; }, save, toast, $, clamp, rad, EMBED, show, drawStats};
+window.CAD = {get S() { return S; }, get view() { return view; }, save, toast, $, clamp, rad, EMBED, show, drawStats, camOpen: m => camOpen(m)};
 }

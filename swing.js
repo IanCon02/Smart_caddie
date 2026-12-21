@@ -131,7 +131,7 @@ const BODY = (() => { const st = '#2b3035', base = '#fff', mus = '#e7e9ea';
 const pict = c => c.body?.length ? BODY(c.body) : `<svg viewBox="0 0 110 120" aria-hidden="true"><rect x="12" y="52" width="58" height="18" rx="6" fill="currentColor" opacity=".3"/><rect x="74" y="52" width="22" height="18" rx="6" fill="#ff4b26"/><text x="41" y="42" font-size="18" text-anchor="middle" fill="currentColor" font-weight="700">3</text><text x="85" y="42" font-size="18" text-anchor="middle" fill="#ff4b26" font-weight="700">1</text><text x="55" y="92" font-size="10" text-anchor="middle" fill="currentColor" opacity=".7">ausholen · abschlagen</text></svg>`;
 
 /* ---------- Baustellen in der Statistik ---------- */
-const swKeep = res => { const S = window.CAD.S; S.swings ||= []; S.swings.push({t:res.when, v:res.view, s:res.score, c:Object.fromEntries(res.checks.map(c => [c.k,c.ok?1:0]))}); S.swings = S.swings.slice(-80); save(); };
+const swKeep = res => { const S = window.CAD.S; S.swings ||= []; res.entry = {t:res.when, v:res.view, s:res.score, c:Object.fromEntries(res.checks.map(c => [c.k,c.ok?1:0]))}; S.swings.push(res.entry); S.swings = S.swings.slice(-120); save(); };
 const swIssues = () => { const L = window.CAD.S.swings||[], o = [];
   for (const k in CHK) { const h = L.filter(s => k in s.c).map(s => ({ok:s.c[k],t:s.t})); if (!h.length) continue;
     const last5 = h.slice(-5), bad = h.filter(x => !x.ok).length, open = last5.filter(x => !x.ok).length>=2 || (h.length<5 && !h[h.length-1].ok);
@@ -140,22 +140,34 @@ const swIssues = () => { const L = window.CAD.S.swings||[], o = [];
   return o.sort((a,b) => b.open-a.open || b.w-a.w); };
 const spark = L => { const v = L.filter(x => x.s!=null).slice(-14).map(x => x.s); if (v.length<2) return ''; const W = 280, H = 56, X = i => 6+i*(W-12)/(v.length-1), Y = s => H-6-(s/10)*(H-12);
   return `<svg viewBox="0 0 ${W} ${H}" class="swsp" role="img" aria-label="Score der letzten ${v.length} Schwünge, zuletzt ${String(v[v.length-1]).replace('.',',')}"><path d="M6 ${Y(5)}H${W-6}" stroke="currentColor" opacity=".15" stroke-dasharray="3 4"/><path d="${v.map((s,i) => `${i?'L':'M'}${X(i)} ${Y(s)}`).join('')}" stroke="var(--flag)" stroke-width="2.5" fill="none" stroke-linejoin="round"/>${v.map((s,i) => `<circle cx="${X(i)}" cy="${Y(s)}" r="${i===v.length-1?4.5:2.5}" fill="var(--flag)"/>`).join('')}</svg>`; };
+/* Welche Fehler führen bei dir zu welchem Ballflug? Erst ab 8 Schwüngen mit Ballflug, sonst ist es Zufall. */
+const links = L => { const T = L.filter(x => x.o); if (T.length<8) return T.length ? `<p class="mute">Ballflug bei ${T.length} von 8 nötigen Schwüngen eingetragen. Danach zeigt die App, welcher Fehler bei dir zu welchem Ballflug führt.</p>` : '';
+  const nm = {slice:'Slice',hook:'Hook',top:'getoppt',fett:'fett'}, out = [];
+  for (const k in CHK) { const bad = T.filter(x => x.c[k]===0), ok = T.filter(x => x.c[k]===1); if (bad.length<3 || ok.length<3) continue;
+    const miss = a => a.filter(x => x.o!=='gerade').length/a.length, d = miss(bad)-miss(ok); if (d<.25) continue;
+    const kinds = {}; for (const x of bad) if (x.o!=='gerade') kinds[x.o] = (kinds[x.o]||0)+1; const main = Object.entries(kinds).sort((a,b) => b[1]-a[1])[0];
+    out.push({k,d,txt:`${CHK[k].t}: wenn das nicht passt, ging der Ball ${bad.filter(x => x.o!=='gerade').length} von ${bad.length} Mal daneben${main?`, meist ${nm[main[0]]}`:''}. Sonst nur ${ok.filter(x => x.o!=='gerade').length} von ${ok.length}.`}); }
+  out.sort((a,b) => b.d-a.d); return `<h3 style="margin-top:16px">Was deinen Ballflug kostet</h3>${out.length ? `<div class="swas">${out.slice(0,3).map(o => `<div class="swa"><span><i class="no"></i>${CHK[o.k].area}</span><p>${o.txt}</p></div>`).join('')}</div>` : `<p class="mute">Bei ${T.length} Schwüngen mit Ballflug ist noch kein klarer Zusammenhang zu sehen.</p>`}`; };
 const issuesHtml = () => { const L = window.CAD.S.swings||[];
   if (!L.length) return `<section><h3>Schwung-Baustellen</h3><p class="mute">Film dich auf der Range mit der Frontkamera. Was immer wieder auffällt, landet hier. Klappt es fünfmal hintereinander, ist die Baustelle erledigt.</p><button class="btn lt" id="swGo" style="width:100%">Schwung aufnehmen</button></section>`;
   const I = swIssues(), op = I.filter(x => x.open), fx = I.filter(x => x.fixed), last = L[L.length-1], avg = L.slice(-5).filter(x => x.s!=null);
   const card = x => `<div class="swi${x.open?'':' done'}"><div class="swf">${pict(x)}</div><div><b>${x.t}</b><p>${x.open?x.tip:'Erledigt, die letzten fünf Schwünge passten.'}</p><div class="swd">${x.h.map(h => `<i class="${h.ok?'ok':'no'}"></i>`).join('')}</div></div></div>`;
   return `<section><h3>Schwung-Baustellen</h3>${last.s!=null?`<div class="swsc"><div><span>Letzter Schwung</span><b>${String(last.s).replace('.',',')}<small>/10</small></b></div>${avg.length>1?`<div><span>Schnitt der letzten ${avg.length}</span><b>${(avg.reduce((s,x) => s+x.s,0)/avg.length).toFixed(1).replace('.',',')}<small>/10</small></b></div>`:''}</div>${spark(L)}`:''}
-    <p class="mute">${L.length} ${L.length===1?'Schwung':'Schwünge'} ausgewertet. Punkte: deine letzten Versuche, grün passt, rot nicht.</p>${op.length?op.map(card).join(''):'<p>Gerade keine offene Baustelle. Weiter so.</p>'}${fx.length?`<p class="mute" style="margin-top:14px">Erledigt</p>${fx.map(card).join('')}`:''}<button class="btn lt" id="swGo" style="width:100%;margin-top:10px">Schwung aufnehmen</button></section>`; };
+    ${links(L)}<p class="mute">${L.length} ${L.length===1?'Schwung':'Schwünge'} ausgewertet. Punkte: deine letzten Versuche, grün passt, rot nicht.</p>${op.length?op.map(card).join(''):'<p>Gerade keine offene Baustelle. Weiter so.</p>'}${fx.length?`<p class="mute" style="margin-top:14px">Erledigt</p>${fx.map(card).join('')}`:''}<button class="btn lt" id="swGo" style="width:100%;margin-top:10px">Schwung aufnehmen</button></section>`; };
 
 /* ---------- Bildschirm ---------- */
 const swEl = (() => { const d = document.createElement('div'); d.id = 'sw'; d.innerHTML = `<div id="swStage"><video id="swV" playsinline muted></video><canvas id="swC"></canvas><div id="swGhost"></div><div id="swBub" hidden></div></div>
-  <div class="swTop"><button id="swX" aria-label="Schließen">✕</button><span id="swS" aria-live="polite">Lade Bilderkennung …</span></div><div id="swCount" aria-hidden="true"></div><div id="swBody"></div>`; document.body.appendChild(d); return d; })();
+  <div class="swTop"><button id="swX" aria-label="Schließen">✕</button><span id="swS" aria-live="polite">Lade Bilderkennung …</span></div><div id="swCount" aria-hidden="true"></div><div id="swQuick" aria-live="polite"></div><div id="swFocP"></div><button id="swFoc"></button><div class="swBar"><button id="swGal" aria-label="Video aus deinen Fotos"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg></button><button id="swHandB" class="swHand" aria-label="Schlaghand wechseln"></button><button id="swFlip" aria-label="Zur Rückkamera: Entfernung messen"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5.2-2M15 13a3 3 0 0 1-5.2 2M14.5 9v2h-2M9.5 17v-2h2"/></svg><span>Messen</span></button></div><div id="swBody"></div>`; document.body.appendChild(d); return d; })();
 const swStat = t => { $('swS').textContent = t; };
 const count = n => { const c = $('swCount'); c.innerHTML = n ? `<b>${n}</b>` : ''; c.classList.toggle('on',!!n); };
 const ghost = on => { const g = $('swGhost'); if (!on) { g.classList.remove('on'); return; } g.innerHTML = `<div class="gbox"></div><p>Ganz in den Rahmen stellen</p>`; g.classList.add('on'); };
-const swClose = () => { count(0); ghost(0); cancelAnimationFrame(SW.raf); SW.st = 'off'; try { SW.rec?.state==='recording' && SW.rec.stop(); } catch {} SW.stream?.getTracks().forEach(t => t.stop()); SW.stream = null;
+const swClose = () => { count(0); ghost(0); quick(0); clearTimeout(SW.qT); $('swFocP').classList.remove('on'); swEl.classList.remove('sum'); cancelAnimationFrame(SW.raf); SW.st = 'off'; try { SW.rec?.state==='recording' && SW.rec.stop(); } catch {} SW.stream?.getTracks().forEach(t => t.stop()); SW.stream = null;
   const v = $('swV'); v.pause(); v.removeAttribute('src'); v.srcObject = null; swEl.classList.remove('on','res','mir'); document.body.classList.remove('swOn'); $('swBub').hidden = true; };
 $('swX').onclick = swClose;
+const handTxt = () => { $('swHandB').textContent = window.CAD.S.hand==='L' ? 'Linkshänder' : 'Rechtshänder'; };
+$('swGal').onclick = () => { swClose(); $('swFile').click(); };
+$('swFlip').onclick = () => { swClose(); window.CAD.camOpen('dist'); };
+$('swHandB').onclick = () => { const S = window.CAD.S; S.hand = S.hand==='L' ? 'R' : 'L'; save(); handTxt(); toast(S.hand==='L' ? 'Linkshänder' : 'Rechtshänder'); };
 const toF = (r,t) => ({t, p:r.landmarks[0].map(q => [q.x,q.y,q.visibility??1]), w:r.worldLandmarks[0].map(q => [q.x,q.y,q.z])});
 const fitC = () => { const v = $('swV'), c = $('swC'), r = v.getBoundingClientRect(), o = $('swStage').getBoundingClientRect(), vw = v.videoWidth||16, vh = v.videoHeight||9, s = Math.min(r.width/vw, r.height/vh), w = vw*s, h = vh*s, dpr = devicePixelRatio||1;
   const L = r.left-o.left+(r.width-w)/2, T = r.top-o.top+(r.height-h)/2; c.style.width = w+'px'; c.style.height = h+'px'; c.style.left = L+'px'; c.style.top = T+'px';
@@ -171,34 +183,49 @@ const drawSk = (g,f,W,H,col = () => '#fff',lw = 4,alpha = 1) => { if (!f) return
 /* ---------- Aufnahme mit der Frontkamera ----------
    1. Die Figur zeigt, wie du dich hinstellst. 2. Stehst du ganz im Bild ruhig am Ball, verschwindet sie und es zählt 3, 2, 1.
    3. Gestoppt wird erst, wenn ein ganzer Schwung zu sehen war und du danach ruhig stehst. Kein Ton. */
+/* ---------- Aufnahme als Serie mit der Frontkamera ----------
+   Rahmen zeigt, wo du stehst. Stehst du ruhig am Ball, zählt es 3, 2, 1. Gestoppt wird nach einem ganzen Schwung und kurzem Stillstehen.
+   Danach kommt die Kurzauswertung groß ins Bild, und nach ein paar Sekunden ist die App bereit für den nächsten Schwung. Kein Ton. */
+const OUT = [['gerade','Gerade'],['slice','Slice'],['hook','Hook'],['top','Getoppt'],['fett','Fett']];
 const swLive = async () => {
   if (EMBED || !navigator.mediaDevices?.getUserMedia) return toast('Die Kamera geht erst in der installierten Version. „Video aus Fotos“ geht auch hier.');
+  if (!SW.session || Date.now()-(SW.sessT||0)>30*60e3) SW.session = []; SW.sessT = Date.now();
   swOpen(); try { SW.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:60}},audio:false}); } catch { swClose(); return toast('Kamera ist gesperrt oder belegt'); }
-  const v = $('swV'); v.srcObject = SW.stream; SW.mirror = true; swEl.classList.add('mir'); await v.play().catch(() => {});
-  ghost(1); swStat('Lade Bilderkennung …'); try { await swLoad(); } catch { swClose(); return toast('Bilderkennung lädt nicht'); }
-  SW.st = 'wait'; SW.buf = []; swStat('Stell dich hin wie die Figur');
-  let lastT = -1; const loop = () => { if (SW.st==='off' || SW.st==='done') return; SW.raf = requestAnimationFrame(loop); if (v.readyState<2 || v.currentTime===lastT) return; lastT = v.currentTime;
+  const v = $('swV'); v.removeAttribute('src'); v.srcObject = SW.stream; SW.mirror = true; swEl.classList.add('mir'); await v.play().catch(() => {});
+  ghost(1); focusBtn(); swStat('Lade Bilderkennung …'); try { await swLoad(); } catch { swClose(); return toast('Bilderkennung lädt nicht'); }
+  swArm('Stell dich in den Rahmen'); };
+const swArm = msg => { SW.st = 'wait'; SW.buf = []; ghost(1); count(0); quick(0); swStat(msg); cancelAnimationFrame(SW.raf); swLoop(); };
+const swLoop = () => { const v = $('swV'); let lastT = -1; const loop = () => { if (!['wait','count','rec'].includes(SW.st)) return; SW.raf = requestAnimationFrame(loop); if (v.readyState<2 || v.currentTime===lastT) return; lastT = v.currentTime;
     const now = performance.now(), r = SW.lm.detectForVideo(v,now), {W,H,g} = fitC(); g.clearRect(0,0,W,H);
     if (!r.landmarks.length) { if (SW.st==='wait') swStat('Ich sehe dich noch nicht'); else if (SW.st==='count') swReset('Ganz ins Bild, auch Füße und Hände'); else if (SW.st==='rec' && now-SW.go>15000) swReset('Kein Schwung erkannt. Nochmal an den Ball'); return; }
     const f = toF(r,now), T = torso(f); drawSk(g,f,W,H,() => SW.st==='rec' ? '#ff4b26' : '#fff',3.5,.85); SW.buf.push(f); SW.buf = SW.buf.filter(x => now-x.t<(SW.st==='rec'?20000:2500));
     const calm = ms => { const b = SW.buf.filter(x => now-x.t<ms); return b.length>6 && b.every(x => dst(hands(x),hands(f))<.07*T); };
     if (SW.st==='wait') { const low = hands(f)[1]>hipM(f)[1]-.25*T;
-      if (!visible(f)) swStat('Ganz ins Bild, auch Füße und Hände'); else if (!(calm(800) && low)) swStat('Stell dich ruhig an den Ball');
+      if (!visible(f)) swStat('Ganz in den Rahmen, auch Füße und Hände'); else if (!(calm(800) && low)) swStat('Stell dich ruhig an den Ball');
       else { SW.st = 'count'; SW.cs = now; SW.cn = 4; ghost(0); swRecStart(); swStat('Bleib so stehen'); } }
-    if (SW.st==='count') { if (!visible(f)) return swReset('Ganz ins Bild, auch Füße und Hände');
+    if (SW.st==='count') { if (!visible(f)) return swReset('Ganz in den Rahmen, auch Füße und Hände');
       const k = 3-Math.floor((now-SW.cs)/1000); if (k!==SW.cn) { SW.cn = k; if (k>0) count(k); else { count('Los'); SW.st = 'rec'; SW.go = now; SW.swung = 0; swStat('Aufnahme läuft, schlag ab'); setTimeout(() => SW.st==='rec' && count(0),800); } } }
     else if (SW.st==='rec') { const hy = hands(f)[1], sy = shM(f)[1];
       if (!SW.swung && hy<sy) SW.swung = 1; else if (SW.swung===1 && hy>hipM(f)[1]-.3*T) SW.swung = 2;
-      if (SW.swung===2 && calm(900) && now-SW.go>1200) { SW.st = 'done'; count(0); swStat('Werte aus …'); setTimeout(swFinish,250); }
-      else if (now-SW.go>15000) SW.swung ? (SW.st = 'done', swStat('Werte aus …'), setTimeout(swFinish,250)) : swReset('Kein Schwung erkannt. Nochmal an den Ball'); } };
+      if (SW.swung===2 && calm(900) && now-SW.go>1200) { SW.st = 'done'; count(0); swStat('Werte aus …'); setTimeout(swFinish,200); }
+      else if (now-SW.go>15000) SW.swung ? (SW.st = 'done', swStat('Werte aus …'), setTimeout(swFinish,200)) : swReset('Kein Schwung erkannt. Nochmal an den Ball'); } };
   loop(); };
-const swReset = msg => { count(0); try { SW.rec?.state==='recording' && SW.rec.stop(); } catch {} SW.rec = null; SW.st = 'wait'; ghost(1); swStat(msg); };
+const swReset = msg => { try { SW.rec?.state==='recording' && SW.rec.stop(); } catch {} SW.rec = null; swArm(msg); };
 const swRecStart = () => { SW.t0 = performance.now(); try { const mt = ['video/mp4','video/webm;codecs=vp9','video/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t)); SW.chunks = []; SW.rec = new MediaRecorder(SW.stream, mt ? {mimeType:mt} : undefined); SW.rec.ondataavailable = e => e.data.size && SW.chunks.push(e.data); SW.rec.start(); } catch { SW.rec = null; } };
 const swFinish = async () => { const v = $('swV'), ar = (v.videoWidth||16)/(v.videoHeight||9), fr = SW.buf.filter(f => f.t>=SW.t0-200).map(f => ({...f, vt:Math.max(0,(f.t-SW.t0)/1000)}));
-  if (SW.rec && SW.rec.state==='recording') await new Promise(ok => { SW.rec.onstop = ok; SW.rec.stop(); });
-  SW.stream?.getTracks().forEach(t => t.stop()); SW.stream = null; v.srcObject = null;
-  if (SW.chunks.length) { SW.url && URL.revokeObjectURL(SW.url); SW.url = URL.createObjectURL(new Blob(SW.chunks,{type:SW.rec.mimeType||'video/mp4'})); v.src = SW.url; await new Promise(ok => { v.onloadeddata = ok; setTimeout(ok,1500); }); }
-  swShow(analyze(fr,ar)); };
+  if (SW.rec && SW.rec.state==='recording') await new Promise(ok => { SW.rec.onstop = ok; SW.rec.stop(); setTimeout(ok,1200); });
+  const res = analyze(fr,ar); res.mirror = true; res.url = SW.chunks.length ? URL.createObjectURL(new Blob(SW.chunks,{type:SW.rec?.mimeType||'video/mp4'})) : null;
+  if (res.err) { quick(null,res.err); return; }
+  swKeep(res); SW.session.push(res); quick(res); };
+/* Kurzauswertung groß im Bild, aus ein paar Metern lesbar. Nach 6 Sekunden geht es von selbst weiter. */
+const quick = (res,err) => { const q = $('swQuick'); clearTimeout(SW.qT); if (res===0) { q.classList.remove('on'); return; }
+  const S = window.CAD.S, foc = S.swFocus && res?.checks.find(c => c.k===S.swFocus), top = res?.checks.filter(c => !c.ok).sort((a,b) => b.s*b.w-a.s*a.w)[0];
+  q.innerHTML = err ? `<b class="qe">Nicht erkannt</b><p>${err}</p>` : `<b class="${label(res.score)[1]}">${fmt(res.score)}</b><em>${label(res.score)[0]}</em><p>${foc ? `${foc.ok?'✓':'✗'} ${foc.t}: ${foc.v}` : top ? `${top.bad}` : 'Alles im grünen Bereich'}</p>`
+    +`<div class="qb">${err?'':'<button data-q="view">Ansehen</button>'}<button data-q="sum">Serie (${SW.session.length})</button><button data-q="next">Weiter</button></div>`;
+  q.classList.add('on'); swStat(err ? 'Gleich nochmal' : `Schwung ${SW.session.length}`); SW.qT = setTimeout(() => swArm('Bereit für den nächsten Schwung'),6000); };
+/* Fokus: nur auf einen Punkt achten */
+const focusBtn = () => { const S = window.CAD.S, c = CHK[S.swFocus]; $('swFoc').textContent = c ? `Fokus: ${c.t}` : 'Fokus: alles'; };
+const focusPick = () => { const S = window.CAD.S, p = $('swFocP'); clearTimeout(SW.qT); p.innerHTML = `<b>Worauf willst du achten?</b><button data-foc="" aria-pressed="${!S.swFocus}">Alles</button>${Object.entries(CHK).map(([k,c]) => `<button data-foc="${k}" aria-pressed="${S.swFocus===k}">${c.t}</button>`).join('')}`; p.classList.add('on'); };
 
 /* Video aus den Fotos: Bild für Bild durchgehen */
 const swFile = async file => { swOpen(); SW.mirror = false; const v = $('swV'); SW.url && URL.revokeObjectURL(SW.url); SW.url = URL.createObjectURL(file); v.src = SW.url; v.srcObject = null;
@@ -208,30 +235,48 @@ const swFile = async file => { swOpen(); SW.mirror = false; const v = $('swV'); 
   for (let t = 0; t<dur && SW.st==='file'; t += step) { v.currentTime = t; await new Promise(ok => { const d = () => { v.removeEventListener('seeked',d); ok(); }; v.addEventListener('seeked',d); setTimeout(d,800); });
     const r = SW.lm.detectForVideo(v,Math.round(t*1000)+1+fr.length); if (r.landmarks.length) { const f = toF(r,t*1000); f.vt = t; fr.push(f); const {W,H,g} = fitC(); g.clearRect(0,0,W,H); drawSk(g,f,W,H,() => '#fff',3,.85); }
     swStat(`Werte aus … ${Math.round(t/dur*100)} %`); }
-  if (SW.st!=='file') return; swShow(analyze(fr,(v.videoWidth||16)/(v.videoHeight||9))); };
-const swOpen = () => { swEl.classList.add('on'); swEl.classList.remove('res','mir'); document.body.classList.add('swOn'); $('swBody').innerHTML = ''; $('swBub').hidden = true; ghost(0); count(0); const c = $('swC'); c.getContext('2d').clearRect(0,0,c.width,c.height); };
+  if (SW.st!=='file') return; const res = analyze(fr,(v.videoWidth||16)/(v.videoHeight||9)); res.url = SW.url; res.mirror = false; if (!res.err) swKeep(res); swShow(res); };
+const swOpen = () => { handTxt(); swEl.classList.add('on'); swEl.classList.remove('res','mir'); document.body.classList.add('swOn'); $('swBody').innerHTML = ''; $('swBub').hidden = true; ghost(0); count(0); const c = $('swC'); c.getContext('2d').clearRect(0,0,c.width,c.height); };
 
 /* ---------- Auswertung ---------- */
 const PH = [['addr','Ansprechen'],['take','Ausholen'],['top','Oben'],['imp','Treffmoment'],['fin','Finish']];
 const fmt = n => String(n).replace('.',',');
-const swShow = res => { SW.res = res; SW.st = 'res'; swEl.classList.add('res'); swEl.classList.toggle('mir',SW.mirror); swEl.scrollTop = 0;
+const swShow = res => { quick(0); clearTimeout(SW.qT); cancelAnimationFrame(SW.raf); SW.stream?.getTracks().forEach(t => t.stop()); SW.stream = null; const vv = $('swV'); vv.srcObject = null; if (res.url && vv.src!==res.url) vv.src = res.url;
+  SW.mirror = !!res.mirror; SW.res = res; SW.st = 'res'; swEl.classList.add('res'); swEl.classList.remove('sum'); swEl.classList.toggle('mir',SW.mirror); swEl.scrollTop = 0;
   if (res.err) { swStat('Nicht erkannt'); $('swBody').innerHTML = `<p>${res.err}</p><div class="row"><button class="btn red" data-sw="again">Nochmal</button><button class="btn lt" data-sw="close">Schließen</button></div>`; bind(res); return; }
-  swKeep(res); const ch = res.checks, bad = ch.filter(c => !c.ok).sort((a,b) => b.s*b.w-a.s*a.w), good = ch.filter(c => c.ok), [lb,lc] = label(res.score), top = bad[0];
+  const ch = res.checks, bad = ch.filter(c => !c.ok).sort((a,b) => b.s*b.w-a.s*a.w), good = ch.filter(c => c.ok), [lb,lc] = label(res.score), top = bad[0];
   swStat(res.view==='face' ? 'Von vorne gefilmt' : 'Von hinten gefilmt');
   const areas = ['Kopf','Haltung','Drehung','Arme','Gewicht','Rhythmus'].map(a => { const l = ch.filter(c => c.area===a); if (!l.length) return ''; const w = l.filter(c => !c.ok).sort((x,y) => y.s-x.s)[0];
     return `<div class="swa"><span><i class="${w?'no':'ok'}"></i>${a}</span><p>${w ? `${w.bad}, ${w.v}.` : l.map(c => c.good).join('. ')+'.'}</p></div>`; }).join('');
   const card = c => `<div class="swi${c.ok?' done':''}"><div class="swf">${pict(c)}</div><div><b>${c.t}</b><span class="swv">${c.ok?'Passt':'Verbessern'} · ${c.v}${c.approx?' (grob)':''}</span>${c.ok?'':`<p>${c.tip}</p>`}<button class="swph" data-ph="${c.ph}">Im Video zeigen</button></div></div>`;
   $('swBody').innerHTML = `<div class="swctl"><button id="swPlay" aria-label="Abspielen">▶</button><div class="swtl"><input type="range" id="swR" min="0" max="1000" value="0" aria-label="Im Video spulen"><div id="swMk"></div></div><button id="swSlow" aria-pressed="${SW.slow}" aria-label="Zeitlupe">½×</button></div>
     <label class="swfull"><input type="checkbox" id="swFull" ${SW.full?'checked':''}> Ganzer Weg der Hände</label>
-    <div class="swscore ${lc}"><div><span>Score</span><b>${fmt(res.score)}<small>/10</small></b></div><em>${lb}</em></div>
+    ${outHtml(res)}<div class="swscore ${lc}"><div><span>Score</span><b>${fmt(res.score)}<small>/10</small></b></div><em>${lb}</em></div>
     <h3>Bildfolge</h3><div class="swseq">${PH.map(([k,n]) => `<button data-ph="${k}"><canvas data-th="${k}" width="168" height="252"></canvas>${res.byPh[k]!=null?`<b class="${label(res.byPh[k])[1]}">${fmt(res.byPh[k])}</b>`:''}<span>${n}</span></button>`).join('')}</div>
     ${top?`<h3>Wichtigster Punkt</h3><div class="swprio"><div class="swf">${pict(top)}</div><div><b>${top.t}</b><p>${top.bad}, ${top.v}. ${top.tip}</p></div></div>`:`<h3>Starker Schwung</h3><p>Alle Punkte, die die App sehen kann, passen.</p>`}
     <h3>Körper</h3><div class="swas">${areas}</div>
     ${bad.length>1?`<h3>Alle Punkte zum Verbessern</h3>${bad.map(card).join('')}`:''}${good.length?`<p class="mute" style="margin-top:14px">Passt schon</p>${good.map(card).join('')}`:''}
     <p class="mute" style="margin-top:12px">Gemessen nur am Körper. Den Schläger erkennt die App nicht, die farbige Linie ist der Weg deiner Hände. Drehungen sind aus einer Kamera nur grob zu schätzen. ${res.view==='face'?'Von hinten gefilmt prüft die App zusätzlich Haltung und Aufrichten.':'Von vorne gefilmt prüft die App zusätzlich Drehung, Gewicht und Kopf.'}</p>
-    <div class="row"><button class="btn red" data-sw="again">Nächster Schwung</button><button class="btn lt" data-sw="close">Fertig</button></div>`;
+    <div class="row">${res.mirror?`<button class="btn red" data-sw="again">Weiter schwingen</button><button class="btn lt" data-sw="sum">Serie (${SW.session.length})</button>`:`<button class="btn red" data-sw="again">Nächstes Video</button><button class="btn lt" data-sw="close">Fertig</button>`}</div>`;
   bind(res); thumbs(res); };
 
+/* Wie flog der Ball? Wird beim Schwung gespeichert und in Mein Spiel ausgewertet */
+const outHtml = res => `<div class="swout"><span>Wie flog der Ball?</span><div class="chips">${OUT.map(([k,t]) => `<button data-out="${k}" aria-pressed="${res.entry?.o===k}">${t}</button>`).join('')}</div></div>`;
+/* Übersicht der Serie */
+const swSum = () => { quick(0); clearTimeout(SW.qT); cancelAnimationFrame(SW.raf); SW.stream?.getTracks().forEach(t => t.stop()); SW.stream = null; const v = $('swV'); v.pause(); v.srcObject = null;
+  SW.st = 'sum'; swEl.classList.add('res','sum'); swEl.scrollTop = 0; swStat('Deine Serie'); const L = SW.session, sc = L.map(r => r.score), av = sc.reduce((a,b) => a+b,0)/(sc.length||1), sd = Math.sqrt(sc.reduce((a,b) => a+(b-av)**2,0)/(sc.length||1));
+  const cnt = {}; for (const r of L) for (const c of r.checks) if (!c.ok) cnt[c.k] = (cnt[c.k]||0)+1; const most = Object.entries(cnt).sort((a,b) => b[1]-a[1])[0];
+  $('swBody').innerHTML = `<h2>Deine Serie</h2>${L.length?`<div class="swsc"><div><span>Schnitt aus ${L.length}</span><b>${av.toFixed(1).replace('.',',')}<small>/10</small></b></div><div><span>Bester</span><b>${fmt(Math.max(...sc))}<small>/10</small></b></div></div>
+    <p>${sd<.8?'Sehr gleichmäßig geschwungen.':sd<1.6?'Recht gleichmäßig.':'Die Schwünge schwanken noch stark.'}${most?` Am häufigsten: ${CHK[most[0]].t} (${most[1]} von ${L.length}).`:''}</p>
+    <div class="swrows">${L.map((r,k) => { const top = r.checks.filter(c => !c.ok).sort((a,b) => b.s*b.w-a.s*a.w)[0]; return `<div class="swrow"><button data-view="${k}"><b class="${label(r.score)[1]}">${fmt(r.score)}</b><span>Schwung ${k+1}<small>${top?top.bad:'Alles im grünen Bereich'}</small></span><em>›</em></button><div class="chips">${OUT.map(([o,t]) => `<button data-out="${o}" data-k="${k}" aria-pressed="${r.entry?.o===o}">${t}</button>`).join('')}</div></div>`; }).join('')}</div>`
+    :'<p>Noch kein Schwung in dieser Serie.</p>'}<div class="row" style="margin-top:16px"><button class="btn red" data-sw="again">Weiter schwingen</button><button class="btn lt" data-sw="close">Fertig</button></div>`;
+  bind({err:1,sum:1}); };
+swEl.addEventListener('click', e => { const S = window.CAD.S, b = e.target.closest('[data-q],[data-foc],#swFoc,[data-out],[data-view]'); if (!b) return; e.stopPropagation();
+  if (b.id==='swFoc') return focusPick();
+  if (b.dataset.foc!=null) { S.swFocus = b.dataset.foc || null; save(); $('swFocP').classList.remove('on'); focusBtn(); return; }
+  if (b.dataset.out) { const res = b.dataset.k!=null ? SW.session[+b.dataset.k] : SW.res; if (!res?.entry) return; res.entry.o = res.entry.o===b.dataset.out ? null : b.dataset.out; save(); for (const x of b.parentNode.children) x.setAttribute('aria-pressed',x.dataset.out===res.entry.o); return; }
+  if (b.dataset.view!=null) return swShow(SW.session[+b.dataset.view]);
+  const q = b.dataset.q; if (q==='view') swShow(SW.session[SW.session.length-1]); else if (q==='sum') swSum(); else if (q==='next') swArm('Bereit für den nächsten Schwung'); }, true);
 /* Zeichnen über dem Video: Skelett grün oder rot, Hilfslinien, Weg der Hände, Winkel */
 const paintAt = (g,W,H,res,i,o = {}) => { const fr = res.fr, f = fr[i], A = fr[res.P.addr], sx = 1/res.ar, un = q => ({p:q.p.map(p => [p[0]*sx,p[1],p[2]])}), fa = un(A), ff = un(f), P = res.P, ch = res.checks;
   const badB = new Set(), badHead = ch.some(c => !c.ok && c.head), badSpine = ch.some(c => !c.ok && c.spine), hand = window.CAD.S.hand!=='L';
@@ -273,8 +318,8 @@ const bind = res => { const v = $('swV');
     if (b.dataset.ph) { SW.go(res.P[b.dataset.ph]); swEl.scrollTo({top:0,behavior:'smooth'}); }
     else if (b.id==='swPlay') { if (v.paused && v.src) { if (v.currentTime>=v.duration-.05) v.currentTime = 0; v.playbackRate = SW.slow ? .5 : 1; v.play(); b.textContent = '❚❚'; tick(); } else { v.pause(); b.textContent = '▶'; } }
     else if (b.id==='swSlow') { SW.slow = !SW.slow; b.setAttribute('aria-pressed',SW.slow); v.playbackRate = SW.slow ? .5 : 1; }
-    else if (b.dataset.sw==='again') { const fromFile = !SW.mirror; swClose(); fromFile ? $('swFile').click() : swLive(); } else if (b.dataset.sw==='close') { swClose(); if (window.CAD.view==='stats') window.CAD.drawStats(); } };
-  if (res.err) return; const fr = res.fr, t0 = fr[0].vt??0, t1 = fr[fr.length-1].vt??1;
+    else if (b.dataset.sw==='again') { const fromFile = !SW.mirror; if (fromFile) { swClose(); $('swFile').click(); } else swLive(); } else if (b.dataset.sw==='sum') swSum(); else if (b.dataset.sw==='close') { swClose(); if (window.CAD.view==='stats') window.CAD.drawStats(); } };
+  if (res.err) return; const fr = res.fr, _v = v, t0 = fr[0].vt??0, t1 = fr[fr.length-1].vt??1;
   const at = vt => { let b = 0; for (let i = 0; i<fr.length; i++) if (Math.abs((fr[i].vt??0)-vt)<Math.abs((fr[b].vt??0)-vt)) b = i; return b; };
   const bubble = i => { const ph = Object.entries({addr:res.P.addr,top:res.P.top,imp:res.P.imp,fin:res.P.fin}).sort((a,b) => Math.abs(a[1]-i)-Math.abs(b[1]-i))[0][0], l = res.checks.filter(c => c.ph===ph && c.k!=='tempo'), w = l.filter(c => !c.ok).sort((a,b) => b.s-a.s)[0], el = $('swBub');
     if (!l.length) { el.hidden = true; return; } el.hidden = false; el.className = w ? 'no' : 'ok'; el.innerHTML = w ? `<i>!</i>${w.bad}` : `<i>✓</i>${l[0].good}`; if (SW.box) { el.style.left = (SW.box.L+10)+'px'; el.style.top = (SW.box.T+SW.box.h-58)+'px'; } };
@@ -289,5 +334,5 @@ const bind = res => { const v = $('swV');
   addEventListener('resize', () => SW.st==='res' && paint(SW.cur||0));
   SW.go(res.P.top); };
 
-window.SWING = {swLive, swFile, issuesHtml, analyze, CHK, pict, _show:r => { swOpen(); swShow(r); }};
+window.SWING = {swLive, swFile, issuesHtml, analyze, CHK, pict, _show:r => { swOpen(); swShow(r); }, _quick:r => { swOpen(); SW.session ||= []; swKeep(r); SW.session.push(r); quick(r); }, _sum:() => swSum()};
 }
