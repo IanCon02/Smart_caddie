@@ -93,6 +93,7 @@ button{transition:background-color .15s,color .15s,transform .12s}button:active{
 </style>
 <div class="view" id="v-cam">
  <div class="home" id="camHome">
+  <div class="seg" role="group" aria-label="Was willst du mit der Kamera machen?"><button data-cm="dist" aria-pressed="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4M5 4l12 4-12 4"/></svg>Entfernung</button><button data-cm="swing" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7v7l-3 7M12 14l3 7M12 9l-5 3M12 9l6-4"/></svg>Schwung</button></div>
   <div id="camDist">
   <h2>Fahne messen</h2>
   <p class="mute" style="margin-top:6px">Am genauesten mit 2× Zoom. Für das iPhone 15 ist die Optik schon eingestellt.</p>
@@ -102,12 +103,18 @@ button{transition:background-color .15s,color .15s,transform .12s}button:active{
   <div class="row" style="margin-top:10px"><button class="btn lt" id="try1">Üben: ein Foto</button><button class="btn lt" id="try2">Üben: zwei Fotos</button></div>
   <section style="margin-top:20px"><h3>Fahnenstock</h3><p class="mute">Üblich sind 2,13 m (7 Fuß). Miss ihn am Hetzenhof einmal nach: 5 cm Fehler machen bei 150 m gut 3 m aus.</p><label class="f">Höhe in Metern<input id="flagH" type="number" inputmode="decimal" step="0.01" min="1" max="4"></label></section>
   </div>
-  <input type="file" id="swFile" accept="video/*" hidden>
+  <div id="camSwing" hidden>
+   <h2>Schwung filmen</h2>
+   <p class="mute" style="margin-top:6px">Mit der Frontkamera. Die App erkennt deinen Körper, zeigt dir die vier Phasen und sagt, was du verbessern kannst. Das Video bleibt auf dem Handy.</p>
+   <p class="mute">Ich schwinge als</p><div class="chips" id="swHand"></div>
+   <div class="row" style="margin-top:14px"><button class="btn red" id="swLive">Aufnehmen</button><label class="btn lt" style="position:relative;flex:1 1 140px">Video aus Fotos<input type="file" id="swFile" accept="video/*" style="position:absolute;inset:0;opacity:0"></label></div>
+   <p class="mute" style="margin-top:10px">So geht's: Handy anlehnen und in den Rahmen stellen, ganz im Bild mit Füßen und Händen. Stehst du ruhig am Ball, zählt die App groß 3, 2, 1. Nach dem Finish kurz stehen bleiben, dann kommt die Auswertung und danach der nächste Schwung. Am schärfsten wird es, wenn du mit der iPhone-Kamera in Zeitlupe filmst und das Video hier lädst.</p>
+  </div>
  </div>
  <video id="video" playsinline muted></video><canvas id="cv"></canvas>
  <svg id="aim" viewBox="0 0 90 150" fill="none" stroke="#fff" stroke-width="3"><path d="M2 24V2h22M66 2h22v22M2 126v22h22M66 148h22v-22M45 58v34M28 75h34"/></svg>
  <div class="chud" id="chud"><button id="cx" aria-label="Schließen">✕</button><span id="chint"></span></div>
- <div id="tilt" class="n"></div><div id="zoomBox"></div><button id="shut" aria-label="Auslösen"></button><button id="cgal" class="camside" aria-label="Foto aus deinen Fotos messen"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg></button><button id="cflip" class="camside" aria-label="Zur Frontkamera: Schwung trainieren"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5.2-2M15 13a3 3 0 0 1-5.2 2M14.5 9v2h-2M9.5 17v-2h2"/></svg><span>Trainer</span></button>
+ <div id="tilt" class="n"></div><div id="zoomBox"></div><button id="shut" aria-label="Auslösen"></button>
  <div class="cbot" id="cbot"></div>
 </div>
 

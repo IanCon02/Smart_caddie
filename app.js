@@ -36,7 +36,7 @@ const SHARE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" strok
 const GEAR = '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg>';
 const DIRS = ['N','NO','O','SO','S','SW','W','NW'], DIRL = ['Norden','Nordost','Osten','Südost','Süden','Südwest','Westen','Nordwest'];
 
-const VER = '2026-12-21.13'; window.VERS = VER; /* muss zu version.json passen */
+const VER = '2026-12-21.14'; window.VERS = VER; /* muss zu version.json passen */
 const EMBED = window.self !== window.top || /claude/.test(location.hostname);
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -535,7 +535,7 @@ const focusOn = (x,y,s) => { V.s = s; V.x = cv.clientWidth/2-x*s; V.y = cv.clien
 const exifF35 = async file => { try { const v = new DataView(await file.slice(0,262144).arrayBuffer()); if (v.getUint16(0)!==0xFFD8) return 0; let o = 2; while (o < v.byteLength-10) { const m = v.getUint16(o), l = v.getUint16(o+2); if (m===0xFFE1 && v.getUint32(o+4)===0x45786966) { const t = o+10, le = v.getUint16(t)===0x4949, u2 = a => v.getUint16(a,le), u4 = a => v.getUint32(a,le), find = (ifd,tag) => { const n = u2(ifd); for (let i=0;i<n;i++) { const e = ifd+2+i*12; if (u2(e)===tag) return e; } return 0; }, a = find(t+u4(t+4),0x8769); if (!a) return 0; const b = find(t+u4(a+8),0xA405); return b ? u2(b+8) : 0; } if ((m&0xFF00)!==0xFF00) return 0; o += 2+l; } } catch {} return 0; };
 const loadFile = async file => { const f35 = await exifF35(file), im = new Image(), u = URL.createObjectURL(file); im.src = u; await im.decode(); return {img:im,w:im.naturalWidth,h:im.naturalHeight,f35:f35||26,exif:!!f35,src:'cam',pitch:null}; };
 const fpx = p => p.fx || p.f35/DIAG*Math.hypot(p.w,p.h)*(S.cal[p.src]||1);
-const camUi = o => { $('camHome').style.display = o.home?'block':'none'; $('video').style.display = o.live?'block':'none'; cv.style.display = o.photo?'block':'none'; $('chud').style.display = o.home?'none':'flex'; $('cbot').style.display = o.bot?'block':'none'; for (const k of ['cgal','cflip']) $(k).style.display = o.live?'grid':'none'; for (const k of ['shut','aim']) $(k).style.display = o.live?'block':'none'; $('tilt').style.display = o.live&&oriOn?'block':'none'; $('zoomBox').style.display = o.live?'block':'none'; };
+const camUi = o => { $('camHome').style.display = o.home?'block':'none'; $('video').style.display = o.live?'block':'none'; cv.style.display = o.photo?'block':'none'; $('chud').style.display = o.home?'none':'flex'; $('cbot').style.display = o.bot?'block':'none'; for (const k of ['shut','aim']) $(k).style.display = o.live?'block':'none'; $('tilt').style.display = o.live&&oriOn?'block':'none'; $('zoomBox').style.display = o.live?'block':'none'; };
 const closeCam = () => { stopLive(); C = null; V.img = null; camUi({home:true}); };
 const stopLive = () => { if (live) { live.getTracks().forEach(t => t.stop()); live = null; $('video').srcObject = null; } };
 const hint = t => $('chint').textContent = t;
@@ -577,9 +577,7 @@ const demoPic = n => { const W=2000,H=1500,f=3000,c=document.createElement('canv
 $('try1').onclick = () => begin('one',demoPic(1)); $('try2').onclick = () => { begin('two',demoPic(1)); C.bg = 5000; };
 $('cx').onclick = () => { closeCam(); show(camBack||'map'); };
 /* Kamera wie beim iPhone: hinten misst, vorne trainiert. Gewechselt wird mit dem Dreh-Symbol. */
-let camBack = 'map'; const camOpen = m => { S.camMode = m; save(); if (view!=='cam') camBack = view; if (m==='swing') { if (view==='cam') { closeCam(); show(camBack); } SWING.swLive(); return; } show('cam'); if (!EMBED && navigator.mediaDevices?.getUserMedia) $('live').click(); };
-$('cflip').onclick = () => { closeCam(); show(camBack||'map'); camOpen('swing'); };
-$('cgal').onclick = () => $('f3').click();
+let camBack = 'map'; const camOpen = m => { if (view!=='cam') camBack = view; show('cam'); camMode(m); };
 $('live').onclick = async () => {
   if (EMBED || !navigator.mediaDevices?.getUserMedia) return toast('Der Live-Sucher geht erst in der installierten Version. „Ein Foto“ funktioniert auch hier.');
   await startOri(); try { live = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false}); } catch { return toast('Kamera ist gesperrt oder belegt'); }
@@ -604,7 +602,10 @@ $('iBtn').onclick = () => openInfo();
    for (const x of [$('plate'),$('rec')]) { x.classList.add(s>0?'swl':'swr'); setTimeout(() => x.classList.remove('swl','swr'),180); } go(s); },{passive:true}); }
   addEventListener('click', e => { if (Date.now()-swAt<400 && e.target.closest('.top,#plate,#rec')) { e.stopPropagation(); e.preventDefault(); } },true); }
 $('grBtn').onclick = () => openGreen();
-document.addEventListener('click', e => { if (e.target.closest('#swGo')) camOpen('swing'); });
+/* Kamera: hinten Entfernung messen, vorne Schwung filmen */
+const camMode = m => { S.camMode = m; save(); for (const b of document.querySelectorAll('[data-cm]')) b.setAttribute('aria-pressed',b.dataset.cm===m); $('camDist').hidden = m!=='dist'; $('camSwing').hidden = m!=='swing'; $('swHand').innerHTML = [['R','Rechtshänder'],['L','Linkshänder']].map(([k,t]) => `<button data-hand="${k}" aria-pressed="${(S.hand||'R')===k}">${t}</button>`).join(''); };
+document.addEventListener('click', e => { const b = e.target.closest('[data-cm],[data-hand],[data-swv],#swGo,#swLive'); if (!b) return; if (b.dataset.cm) camMode(b.dataset.cm); else if (b.dataset.swv) { S.swView = b.dataset.swv; save(); camMode('swing'); } else if (b.dataset.hand) { S.hand = b.dataset.hand; save(); camMode('swing'); } else if (b.id==='swGo') { show('cam'); camMode('swing'); } else if (b.id==='swLive') SWING.swLive(); });
+setTimeout(() => camMode(S.camMode||'dist'));
 $('swFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) SWING.swFile(f); });
 $('gearBtn').innerHTML = GEAR; $('gearBtn').onclick = () => openSet();
 $('plate').onclick = e => { if (e.target.closest('button')) return; over = false; if (map) flat(); if (meas) { meas = null; draw(); } fit(true); };
