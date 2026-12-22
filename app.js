@@ -36,7 +36,7 @@ const SHARE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" strok
 const GEAR = '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg>';
 const DIRS = ['N','NO','O','SO','S','SW','W','NW'], DIRL = ['Norden','Nordost','Osten','Südost','Süden','Südwest','Westen','Nordwest'];
 
-const VER = '2026-12-21.17'; window.VERS = VER; /* muss zu version.json passen */
+const VER = '2026-12-22.1'; window.VERS = VER; /* muss zu version.json passen */
 const EMBED = window.self !== window.top || /claude/.test(location.hostname);
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -719,11 +719,12 @@ const stDraw = () => { const b = $('stBody'), me = S.players[0], ix = STEPS.find
     const tile = (k,t,d,ic) => `<button class="hubt" data-hub="${k}"><span class="hubi">${ic}</span><b>${t}</b><span>${d}</span></button>`;
     b.innerHTML = `<h2>${hr<11?'Guten Morgen':hr<18?'Hallo':'Guten Abend'}${me.name==='Ich'?'':', '+esc(me.name)}</h2>
     ${played?`<button class="hubr" data-st="resume"><span><b>Runde fortsetzen</b><span>${rl(S.combo)} · Loch ${nm(hole().key)}</span></span><em>›</em></button>`:''}
-    <div class="hubc" aria-label="Plätze, zum Wechseln wischen">${cs.map(c => `<div class="hubk"><img src="${c.img}" alt="" decoding="async"><div class="cpt">${near===c?'<i>Du bist hier</i>':''}<b>${c.name}</b><span>${c.ort} · ${c.sub}</span><button class="btn red" data-stpick="${c.id}">Runde starten</button></div></div>`).join('')}</div>
+    <div class="hubc" aria-label="Plätze, zum Wechseln wischen">${cs.map(c => `<button class="hubk" data-stpick="${c.id}" aria-label="${c.name}: Runde starten"><img src="${c.img}" alt="" decoding="async">${near===c?'<i>Du bist hier</i>':''}<span class="cpt"><b>${c.name}</b><span class="hubo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>${c.ort}</span><span>${c.sub}</span></span></button>`).join('')}</div>
     <div class="hubdots">${cs.map((c,k) => `<i class="${k?'':'on'}"></i>`).join('')}</div>
+    <button class="hubgo" data-stpick="${cs[0].id}"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 3v18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M7 3.5l12 5-12 5z" fill="var(--flag)"/></svg>Runde starten<small>${cs[0].name}</small></button>
     <div class="hubg">${tile('swing','Schwung trainieren','Frontkamera, Score und Tipps',ICON_SWING)}${tile('dist','Entfernung messen','Fahne anpeilen mit der Kamera',ICON_FLAG)}${tile('stats','Mein Spiel','Statistik, Baustellen, Schlägerweiten',ICON_STATS)}</div>
     <p class="mute" style="margin-top:14px">Luftbilder © LGL, www.lgl-bw.de, dl-de/by-2-0</p>`; stFoot('');
-    const hc = b.querySelector('.hubc'); hc.onscroll = () => { const k = Math.round(hc.scrollLeft/(hc.firstElementChild.offsetWidth+12)); b.querySelectorAll('.hubdots i').forEach((x,j) => x.classList.toggle('on',j===k)); }; }
+    const hc = b.querySelector('.hubc'); hc.onscroll = () => { const k = Math.round(hc.scrollLeft/(hc.firstElementChild.offsetWidth+12)); b.querySelectorAll('.hubdots i').forEach((x,j) => x.classList.toggle('on',j===k)); const c = cs[Math.min(k,cs.length-1)], g = b.querySelector('.hubgo'); if (g.dataset.stpick!==c.id) { g.dataset.stpick = c.id; g.querySelector('small').textContent = c.name; } }; }
   else if (stStep==='round') { const SC = CS(stCombo), near = nearC(), o = stHoles(), h = o[stI]||o[0], played = S.sc.some(x => x && Object.keys(x).length);
     b.innerHTML = `${played?`<button class="btn lt" data-st="resume" style="width:100%;margin-bottom:18px">Runde fortsetzen bei ${nm(hole().key)}</button>`:''}<h2>Welche Löcher spielst du?</h2>
     <button class="cban" data-st="course" aria-label="Platz wechseln, gewählt ist ${SC.name}"><img src="${SC.img}" alt=""><span><b>${SC.name}</b><span>${near===SC?'Du bist hier':SC.ort}</span></span><em>Wechseln</em></button>
