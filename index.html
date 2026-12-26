@@ -343,14 +343,23 @@ dialog{position:fixed}dialog::backdrop{background:rgba(6,21,15,.55);-webkit-back
 .simmet .bar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#9ff0b0,#ffe66b 70%,#ff4b26)}.simmet .bar u{position:absolute;top:-2px;bottom:-2px;width:3px;background:#fff}.simmet .acc::after{content:'';position:absolute;left:calc(50% - 1px);top:0;bottom:0;width:2px;background:#fff}.simmet .acc i{position:absolute;top:3px;width:16px;height:16px;margin-left:-8px;border-radius:8px;background:#ffe66b;left:50%}.simmet .btn{width:100%;min-height:58px}
 .simcard table{width:100%;border-collapse:collapse;margin:10px 0 14px;font:600 15px B}.simcard td,.simcard th{padding:6px 2px;border-bottom:1px solid rgba(255,255,255,.12)}.simcard h3{font:700 24px BC}.simcard .row{display:flex;gap:8px}.simcard .btn{flex:1}
 #swSimB{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 64px);transform:translateX(-50%);z-index:4;padding:10px 18px;border-radius:20px;background:rgba(6,21,15,.82);text-align:center;white-space:nowrap}#swSimB[hidden]{display:none}#swSimB b{display:block;font:700 34px/1 BC;color:#ffe66b}#swSimB span{font:600 15px B}
-.simtap{flex:0 0 38%!important;background:rgba(255,255,255,.14);color:#fff}.simgo{width:100%;text-align:left;color:inherit}
+.simtap{flex:0 0 38%!important;background:rgba(255,255,255,.14);color:#fff}#simHud{position:absolute;left:10px;right:calc(min(28vw,200px) + 22px);top:calc(env(safe-area-inset-top) + 74px);padding:12px 18px;border-radius:22px;background:rgba(6,21,15,.82);font:700 clamp(24px,6.5vw,44px)/1.1 BC;display:none;z-index:3}body.simMenu #simHud,body.simMenu #sw.pip{visibility:hidden}#simMsg{position:absolute;inset:0;z-index:5;pointer-events:none}#simMsg>*{pointer-events:auto}#simHud.on{display:block}
+#simCnt{position:absolute;inset:0;display:none;place-items:center;font:700 min(60vw,60vh)/1 BC;color:#ffe66b;text-shadow:0 6px 40px rgba(0,0,0,.5);pointer-events:none;z-index:4}#simCnt.on{display:grid;animation:cPop .35s ease-out}
+#simPan.far .simd b{font-size:72px}#simPan.far .simd span{font-size:19px}
+.simw{display:flex;align-items:center;gap:2px;font:700 18px BC;color:#cfe0d6;flex:0 0 auto!important}
+.simloops,.simtgs,.simtest{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.simloops button,.simtg,.simtest button{min-height:44px;padding:0 14px;border-radius:14px;background:rgba(255,255,255,.1);color:#fff;font:600 15px B}.simloops button{flex:1;font:700 19px BC}
+.simloops button[aria-pressed=true],.simtg[aria-pressed=true]{background:var(--flag);color:#210700}.simtest span{width:100%;font-size:13px;color:#9fb5a9}.simsrc{font-size:11px;color:#8fa79a;margin-top:10px}.simcard{max-height:86vh;overflow:auto}.simin small{display:block;margin-top:8px;color:#9fb5a9}
+#sw.pip{inset:auto 10px auto auto!important;top:calc(env(safe-area-inset-top) + 70px)!important;width:28vw!important;height:42vw!important;max-width:200px;max-height:300px;border-radius:18px;overflow:hidden;z-index:70!important;box-shadow:0 10px 30px rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.7)}
+#sw.pip>:not(#swStage){display:none!important}#sw.pip #swStage{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}body.simOn.swOn{overflow:hidden}
+.simgo{width:100%;text-align:left;color:inherit}
 </style>
-<div id="sim" aria-label="Platz-Simulator"><div id="simStage"></div><div id="simTop"></div><div id="simMsg"></div><div id="simPan" class="hide"></div></div>
+<div id="sim" aria-label="Platz-Simulator"><div id="simStage"></div><div id="simTop"></div><div id="simHud" aria-live="polite"></div><div id="simCnt" aria-hidden="true"></div><div id="simMsg"></div><div id="simPan" class="hide"></div></div>
 <dialog id="dlg"></dialog><div id="toast" role="status"></div>
 <script src="lib/maplibre-gl.js"></script>
 <script src="platz.js"></script>
 <script src="gruen.js"></script>
 <script src="app.js"></script>
+<script src="sound.js"></script>
 <script src="swing.js"></script>
 </body>
 </html>

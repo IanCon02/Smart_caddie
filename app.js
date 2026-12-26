@@ -36,7 +36,7 @@ const SHARE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" strok
 const GEAR = '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg>';
 const DIRS = ['N','NO','O','SO','S','SW','W','NW'], DIRL = ['Norden','Nordost','Osten','Südost','Süden','Südwest','Westen','Nordwest'];
 
-const VER = '2026-12-22.2'; window.VERS = VER; /* muss zu version.json passen */
+const VER = '2026-12-26.1'; window.VERS = VER; /* muss zu version.json passen */
 const EMBED = window.self !== window.top || /claude/.test(location.hostname);
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -764,7 +764,7 @@ const ICON_SWING = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" 
 /* Hub-Kacheln: Schwung, Messen, Mein Spiel */
 document.addEventListener('click', e => { const b = e.target.closest('[data-hub]'); if (!b) return; const k = b.dataset.hub; if (k==='sim') return simGo(); stClose(); if (k==='swing') camOpen('swing'); else if (k==='dist') camOpen('dist'); else show('stats'); });
 const ld = src => new Promise((ok,no) => { const s = document.createElement('script'); s.src = src+'?v='+VER; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
-const simGo = async () => { try { if (!window.SIMA) await ld('simA.js'); if (!window.SIM) await ld('sim.js'); } catch { return toast('Simulator lädt nicht. Bist du online?'); } SIM.open(); };
+const simGo = async () => { try { if (!window.SIM) await ld('sim.js'); } catch { return toast('Simulator lädt nicht. Bist du online?'); } SIM.open(); };
 document.addEventListener('click', e => { if (e.target.closest('[data-simgo]')) simGo(); });
 const stClose = () => { st.classList.remove('on'); draw(); if (view==='map' && map) { map.resize(); fit(true); } };
 $('bagBtn').onclick = () => openStart('bag',true);

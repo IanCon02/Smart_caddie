@@ -158,10 +158,10 @@ const issuesHtml = () => { const L = window.CAD.S.swings||[];
 /* ---------- Bildschirm ---------- */
 const swEl = (() => { const d = document.createElement('div'); d.id = 'sw'; d.innerHTML = `<div id="swStage"><video id="swV" playsinline muted></video><canvas id="swC"></canvas><div id="swGhost"></div><div id="swBub" hidden></div></div>
   <div class="swTop"><button id="swX" aria-label="Schließen">✕</button><span id="swS" aria-live="polite">Lade Bilderkennung …</span></div><div id="swSimB" hidden></div><div id="swCount" aria-hidden="true"></div><div id="swQuick" aria-live="polite"></div><div id="swFocP"></div><button id="swFoc"></button><div class="swBar"><button id="swGal" aria-label="Video aus deinen Fotos"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg></button><button id="swHandB" class="swHand" aria-label="Schlaghand wechseln"></button><button id="swFlip" aria-label="Zur Rückkamera: Entfernung messen"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5.2-2M15 13a3 3 0 0 1-5.2 2M14.5 9v2h-2M9.5 17v-2h2"/></svg><span>Messen</span></button></div><div id="swBody"></div>`; document.body.appendChild(d); return d; })();
-const swStat = t => { $('swS').textContent = t; };
-const count = n => { const c = $('swCount'); c.innerHTML = n ? `<b>${n}</b>` : ''; c.classList.toggle('on',!!n); };
+const swStat = t => { $('swS').textContent = t; SW.sim?.hud?.(t); };
+const count = n => { const c = $('swCount'); c.innerHTML = n ? `<b>${n}</b>` : ''; c.classList.toggle('on',!!n); SW.sim?.cnt?.(n); };
 const ghost = on => { const g = $('swGhost'); if (!on) { g.classList.remove('on'); return; } g.innerHTML = `<div class="gbox"></div><p>Ganz in den Rahmen stellen</p>`; g.classList.add('on'); };
-const swClose = () => { if (SW.sim) { const o = SW.sim; SW.sim = null; $('swSimB').hidden = true; o.onClose?.(); } count(0); ghost(0); quick(0); clearTimeout(SW.qT); $('swFocP').classList.remove('on'); swEl.classList.remove('sum'); cancelAnimationFrame(SW.raf); SW.st = 'off'; try { SW.rec?.state==='recording' && SW.rec.stop(); } catch {} SW.stream?.getTracks().forEach(t => t.stop()); SW.stream = null;
+const swClose = () => { swEl.classList.remove('pip'); if (SW.sim) { const o = SW.sim; SW.sim = null; $('swSimB').hidden = true; o.onClose?.(); } count(0); ghost(0); quick(0); clearTimeout(SW.qT); $('swFocP').classList.remove('on'); swEl.classList.remove('sum'); cancelAnimationFrame(SW.raf); SW.st = 'off'; try { SW.rec?.state==='recording' && SW.rec.stop(); } catch {} SW.stream?.getTracks().forEach(t => t.stop()); SW.stream = null;
   const v = $('swV'); v.pause(); v.removeAttribute('src'); v.srcObject = null; swEl.classList.remove('on','res','mir'); document.body.classList.remove('swOn'); $('swBub').hidden = true; };
 $('swX').onclick = swClose;
 const handTxt = () => { $('swHandB').textContent = window.CAD.S.hand==='L' ? 'Linkshänder' : 'Rechtshänder'; };
@@ -190,23 +190,26 @@ const OUT = [['gerade','Gerade'],['slice','Slice'],['hook','Hook'],['top','Getop
 const swLive = async sim => { if (sim!==true) SW.sim = null;
   if (EMBED || !navigator.mediaDevices?.getUserMedia) return toast('Die Kamera geht erst in der installierten Version. „Video aus Fotos“ geht auch hier.');
   if (!SW.session || Date.now()-(SW.sessT||0)>30*60e3) SW.session = []; SW.sessT = Date.now();
-  swOpen(); try { SW.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:120}},audio:false}); } catch { swClose(); return toast('Kamera ist gesperrt oder belegt'); }
+  swOpen(); try { SW.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:60}},audio:false}); } catch { swClose(); return toast('Kamera ist gesperrt oder belegt'); }
   const v = $('swV'); v.removeAttribute('src'); v.srcObject = SW.stream; SW.mirror = true; swEl.classList.add('mir'); await v.play().catch(() => {});
   ghost(1); focusBtn(); swStat('Lade Bilderkennung …'); grGet(); try { await swLoad(); } catch { swClose(); return toast('Bilderkennung lädt nicht'); }
-  if (SW.sim) { const b = $('swSimB'); b.innerHTML = SW.sim.banner||''; b.hidden = !SW.sim.banner; } swArm(SW.sim ? (SW.sim.putt ? 'Stell dich zum Putten hin' : 'Stell dich an den Ball') : 'Stell dich in den Rahmen'); };
+  if (SW.sim) { const b = $('swSimB'); b.innerHTML = SW.sim.banner||''; b.hidden = !SW.sim.banner; swEl.classList.add('pip'); grGet(); return simPause(); } swArm(SW.sim ? (SW.sim.putt ? 'Stell dich zum Putten hin' : 'Stell dich an den Ball') : 'Stell dich in den Rahmen'); };
 const swArm = msg => { SW.st = 'wait'; SW.buf = []; ghost(1); count(0); quick(0); swStat(msg); cancelAnimationFrame(SW.raf); swLoop(); };
 const swLoop = () => { const v = $('swV'); let lastT = -1; const loop = () => { if (!['wait','count','rec','pause'].includes(SW.st)) return; SW.raf = requestAnimationFrame(loop); if (v.readyState<2 || v.currentTime===lastT) return; lastT = v.currentTime;
     const now = performance.now(), r = SW.lm.detectForVideo(v,now), {W,H,g} = fitC(); g.clearRect(0,0,W,H);
     if (!r.landmarks.length) { if (SW.st==='pause') return; if (SW.st==='wait') swStat('Ich sehe dich noch nicht'); else if (SW.st==='count') swReset('Ganz ins Bild, auch Füße und Hände'); else if (SW.st==='rec' && now-SW.go>15000) swReset('Kein Schwung erkannt. Nochmal an den Ball'); return; }
-    const f = toF(r,now), T = torso(f);
+    const f = toF(r,now), T = torso(f); const pv = SW.buf.at(-1);
+    if (pv) for (const k of [J.lw,J.rw,J.le,J.re]) if (f.p[k][2]<.35 && pv.p[k][2]>=.35) f.p[k] = [...pv.p[k].slice(0,2),.35];
     /* Pause in der Serie: Arm über den Kopf heben und kurz halten heißt „weiter“ */
     if (SW.st==='pause') { drawSk(g,f,W,H,() => '#fff',3,.5); const up = Math.min(f.p[J.lw][1],f.p[J.rw][1]) < f.p[J.nose][1]-.15*T;
       if (up) { SW.upT ||= now; if (now-SW.upT>700) { SW.upT = 0; return swArm('Bereit für den nächsten Schwung'); } } else SW.upT = 0;
-      if (now-(SW.gT||0)>220) { SW.gT = now; thumb(v,f).then(hit => { if (SW.st!=='pause') return; SW.th = hit ? (SW.th||0)+1 : 0; if (SW.th>=2) { SW.th = 0; swArm('Bereit für den nächsten Schwung'); } }); } return; }
+      if (now-(SW.gT||0)>200) { SW.gT = now; gestOf(v,f).then(x => { if (SW.st!=='pause') return; const k = x?.k;
+        SW.th = k==='Thumb_Up' ? (SW.th||0)+1 : 0; if (SW.th>=2) { SW.th = 0; window.SND?.play('ready'); return swArm(SW.sim ? (SW.sim.putt ? 'Stell dich zum Putten hin' : 'Stell dich an den Ball') : 'Bereit für den nächsten Schwung'); }
+        if (k==='Closed_Fist' && x.low) SW.fist = now; else if (k==='Open_Palm' && x.low && now-(SW.fist||0)<2500 && now-(SW.drop||0)>2000) { SW.drop = now; SW.fist = 0; window.SND?.play('plop'); SW.sim?.onDrop?.(); swStat(SW.sim ? 'Ball liegt. Daumen hoch zum Schlagen' : 'Ball liegt'); } }); } return; }
     drawSk(g,f,W,H,() => SW.st==='rec' ? '#ff4b26' : '#fff',3.5,.85); SW.buf.push(f); SW.buf = SW.buf.filter(x => now-x.t<(SW.st==='rec'?20000:2500));
     const calm = ms => { const b = SW.buf.filter(x => now-x.t<ms); return b.length>6 && b.every(x => dst(hands(x),hands(f))<.07*T); };
     if (SW.st==='wait') { const kn = (f.p[J.lk][1]+f.p[J.rk][1])/2, hy = hands(f)[1], low = hy>hipM(f)[1]-.3*T && hy<kn+.02*T;
-      if (!visible(f)) swStat('Ganz in den Rahmen, auch Füße und Hände'); else if (!(calm(800) && low)) swStat('Stell dich ruhig an den Ball');
+      const hint = setup(v,f); if (!visible(f)) swStat('Ganz in den Rahmen, auch Füße und Hände'); else if (hint) swStat(hint); else if (!(calm(800) && low)) swStat(SW.sim?.putt ? 'Stell dich ruhig zum Putten hin' : 'Stell dich ruhig an den Ball');
       else { SW.st = 'count'; SW.cs = now; SW.cn = 4; ghost(0); if (!SW.sim) swRecStart(); swStat('Bleib so stehen'); } }
     if (SW.st==='count') { if (!visible(f)) return swReset('Ganz in den Rahmen, auch Füße und Hände');
       const k = 3-Math.floor((now-SW.cs)/1000); if (k!==SW.cn) { SW.cn = k; if (k>0) count(k); else { count('Los'); SW.st = 'rec'; SW.go = now; SW.swung = 0; SW.hA = hands(f); SW.mx = 0; swStat(SW.sim ? (SW.sim.putt ? 'Putte jetzt' : 'Schlag ab') : 'Aufnahme läuft, schlag ab'); setTimeout(() => SW.st==='rec' && count(0),800); } } }
@@ -218,11 +221,17 @@ const swLoop = () => { const v = $('swV'); let lastT = -1; const loop = () => { 
       else if (now-SW.go>15000) SW.swung ? (SW.st = 'done', swStat('Werte aus …'), setTimeout(swFinish,200)) : swReset('Kein Schwung erkannt. Nochmal an den Ball'); } };
   loop(); };
 const hy0 = f => hands(f);
-const swReset = msg => { try { SW.rec?.state==='recording' && SW.rec.stop(); } catch {} SW.rec = null; swArm(msg); };
+/* Hinweise vor dem Schlag: Licht und Abstand */
+const setup = (v,f) => { const now = performance.now(); if (now-(SW.lumT||0)>1000) { SW.lumT = now; const c = SW.lc ||= Object.assign(document.createElement('canvas'),{width:32,height:18}), g = c.getContext('2d',{willReadFrequently:true});
+    try { g.drawImage(v,0,0,32,18); const d = g.getImageData(0,0,32,18).data; let s = 0; for (let i=0;i<d.length;i+=4) s += d[i]*.3+d[i+1]*.59+d[i+2]*.11; SW.lum = s/(d.length/4); } catch {} }
+  const top = Math.min(f.p[J.nose][1],f.p[J.lw][1],f.p[J.rw][1]), bot = Math.max(f.p[J.la][1],f.p[J.ra][1]), h = bot-top;
+  if (SW.lum!=null && SW.lum<45) return 'Zu dunkel. Mehr Licht oder zum Fenster drehen';
+  if (h<.33) return 'Komm etwas näher an die Kamera'; if (h>.94) return 'Geh etwas weiter weg'; return ''; };
+const swReset = msg => { try { SW.rec?.state==='recording' && SW.rec.stop(); } catch {} SW.rec = null; if (SW.sim) { count(0); swStat(msg); clearTimeout(SW.rsT); SW.rsT = setTimeout(() => SW.sim && simPause(),1600); return; } swArm(msg); };
 const swRecStart = () => { SW.t0 = performance.now(); try { const mt = ['video/mp4','video/webm;codecs=vp9','video/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t)); SW.chunks = []; SW.rec = new MediaRecorder(SW.stream, mt ? {mimeType:mt} : undefined); SW.rec.ondataavailable = e => e.data.size && SW.chunks.push(e.data); SW.rec.start(); } catch { SW.rec = null; } };
 const swFinish = async () => { const v = $('swV'), ar = (v.videoWidth||16)/(v.videoHeight||9);
   if (SW.sim) { const fr = SW.buf.filter(f => f.t>=SW.go-1500), res = analyze(fr,ar), m = shotOf(fr,ar,res); if (!res.err && m?.kind==='full') swKeep(res);
-    if (!m) return swReset('Nicht erkannt. Nochmal an den Ball'); SW.st = 'simwait'; cancelAnimationFrame(SW.raf); swEl.classList.remove('on'); document.body.classList.remove('swOn'); SW.sim.cb(m,res); return; }
+    if (!m) { window.SND?.play('miss'); swStat('Nicht erkannt'); return setTimeout(simPause,1200); } SW.st = 'simwait'; cancelAnimationFrame(SW.raf); count(0); swStat('Ball fliegt …'); SW.sim.cb(m,res); return; }
   if (!SW.t0) SW.t0 = SW.go; const fr = SW.buf.filter(f => f.t>=SW.t0-200).map(f => ({...f, vt:Math.max(0,(f.t-SW.t0)/1000)}));
   if (SW.rec && SW.rec.state==='recording') await new Promise(ok => { SW.rec.onstop = ok; SW.rec.stop(); setTimeout(ok,1200); });
   const url = SW.chunks.length ? URL.createObjectURL(new Blob(SW.chunks,{type:SW.rec?.mimeType||'video/mp4'})) : null;
@@ -258,10 +267,10 @@ const quick = (res,err) => { const q = $('swQuick'); clearTimeout(SW.qT); if (re
    vergrößern ihn und geben nur diesen Ausschnitt an die Handgesten-Erkennung (MediaPipe Gesture Recognizer). */
 let GR = null, grLoad = null; const grGet = () => grLoad ||= (async () => { const {GestureRecognizer, FilesetResolver} = await import(MPB+'vision_bundle.mjs'); const fs = await FilesetResolver.forVisionTasks(MPB+'wasm');
   for (const d of ['GPU','CPU']) { try { GR = await GestureRecognizer.createFromOptions(fs,{baseOptions:{modelAssetPath:MPB+'gesture_recognizer.task',delegate:d},runningMode:'IMAGE',numHands:1,minHandDetectionConfidence:.4}); return GR; } catch {} } })().catch(() => null);
-const thumb = async (v,f) => { if (!GR) { grGet(); return false; } const vw = v.videoWidth, vh = v.videoHeight, T = torso(f)*vh, c = SW.gc ||= Object.assign(document.createElement('canvas'),{width:224,height:224}), g = c.getContext('2d',{willReadFrequently:true});
+const gestOf = async (v,f) => { if (!GR) { grGet(); return null; } const vw = v.videoWidth, vh = v.videoHeight, T = torso(f)*vh, c = SW.gc ||= Object.assign(document.createElement('canvas'),{width:224,height:224}), g = c.getContext('2d',{willReadFrequently:true});
   for (const [w,e] of [[J.rw,J.re],[J.lw,J.le]]) { const W = f.p[w], E = f.p[e]; if (W[2]<.3) continue; const cx = (W[0]+(W[0]-E[0])*.35)*vw, cy = (W[1]+(W[1]-E[1])*.35)*vh, sz = Math.max(48,T*.75);
-    g.drawImage(v,cx-sz/2,cy-sz/2,sz,sz,0,0,224,224); try { const r = GR.recognize(c), top = r.gestures?.[0]?.[0]; if (top && top.categoryName==='Thumb_Up' && top.score>.55) return true; } catch {} }
-  return false; };
+    g.drawImage(v,cx-sz/2,cy-sz/2,sz,sz,0,0,224,224); try { const r = GR.recognize(c), top = r.gestures?.[0]?.[0]; if (top && top.score>.55 && top.categoryName!=='None') return {k:top.categoryName,w,low:W[1]>hipM(f)[1]}; } catch {} }
+  return null; };
 /* Fokus: nur auf einen Punkt achten */
 const focusBtn = () => { const S = window.CAD.S, c = CHK[S.swFocus]; $('swFoc').textContent = c ? `Fokus: ${c.t}` : 'Fokus: alles'; };
 const focusPick = () => { const S = window.CAD.S, p = $('swFocP'); clearTimeout(SW.qT); p.innerHTML = `<b>Worauf willst du achten?</b><button data-foc="" aria-pressed="${!S.swFocus}">Alles</button>${Object.entries(CHK).map(([k,c]) => `<button data-foc="${k}" aria-pressed="${S.swFocus===k}">${c.t}</button>`).join('')}`; p.classList.add('on'); };
@@ -384,8 +393,10 @@ const bind = res => { const v = $('swV');
   addEventListener('resize', () => SW.st==='res' && paint(SW.cur||0));
   SW.go(res.P.top); };
 
-const simLive = async o => { SW.sim = o; if (SW.stream && SW.st==='simwait') return simNext(o); await swLive(true); };
-const simNext = o => { Object.assign(SW.sim ||= {},o); const b = $('swSimB'); b.innerHTML = o.banner||''; b.hidden = !o.banner; swEl.classList.add('on'); document.body.classList.add('swOn'); quick(0); swArm(o.putt ? 'Stell dich zum Putten hin' : 'Stell dich an den Ball'); };
+const simLive = async o => { SW.sim = o; if (SW.stream && ['simwait','pause','wait','count'].includes(SW.st)) return simNext(o); await swLive(true); };
+const simGo = () => { if (SW.sim && SW.st==='pause') { window.SND?.play('ready'); swArm(SW.sim.putt ? 'Stell dich zum Putten hin' : 'Stell dich an den Ball'); } };
+const simPause = () => { SW.st = 'pause'; SW.upT = 0; SW.th = 0; ghost(0); count(0); quick(0); swStat(SW.sim?.putt ? 'Daumen hoch zum Putten' : 'Daumen hoch zum Abschlagen'); cancelAnimationFrame(SW.raf); swLoop(); };
+const simNext = o => { Object.assign(SW.sim ||= {},o); const b = $('swSimB'); b.innerHTML = o.banner||''; b.hidden = !o.banner; swEl.classList.add('on','pip'); document.body.classList.add('swOn'); simPause(); };
 const simStop = () => { SW.sim = null; if (SW.st!=='off') swClose(); };
-window.SWING = {simLive, simNext, simStop, shotOf, swLive, swFile, swSlow:f => swFile(f,true), issuesHtml, analyze, CHK, pict, _show:r => { swOpen(); swShow(r); }, _quick:r => { swOpen(); SW.session ||= []; swKeep(r); SW.session.push(r); quick(r); }, _sum:() => swSum(), _off:async (url) => { await swLoad(); return offline(url,[]); }, _gr:async () => { await grGet(); return !!GR; }};
+window.SWING = {simLive, simNext, simStop, simGo, shotOf, swLive, swFile, swSlow:f => swFile(f,true), issuesHtml, analyze, CHK, pict, _show:r => { swOpen(); swShow(r); }, _quick:r => { swOpen(); SW.session ||= []; swKeep(r); SW.session.push(r); quick(r); }, _sum:() => swSum(), _off:async (url) => { await swLoad(); return offline(url,[]); }, _gr:async () => { await grGet(); return !!GR; }};
 }
