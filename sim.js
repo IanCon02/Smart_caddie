@@ -96,10 +96,10 @@ const simulate = sh => { feats(); const out = [], ev = [], {x0,y0} = sh, z0 = hA
   return end(surf([x,y])); };
 
 /* ---------- Spielstand ---------- */
-const st = () => { const s = C.S.sim ||= {}; s.loop ||= (s.k||'A1')[0]; s.k ||= s.loop+'1'; s.card ||= {}; s.hist ||= []; s.n ||= 0; return s; };
+const st = () => { let s = C.S.sim ||= {}; if (s.v!==2) { s = C.S.sim = {v:2,loop:(s.loop||'A')}; } s.loop ||= (s.k||'A1')[0]; s.k ||= s.loop+'1'; s.card ||= {}; s.hist ||= []; s.n ||= 0; return s; };
 const par = k => C.holeOf(k).par;
 const teeOf = k => { const H = C.PL.holes[k]; return L(H.t[C.S.tee] || Object.values(H.t)[0]); };
-const ball = () => st().b || teeOf(st().k);
+const ball = () => { const s = st(); if (s.b && (dist(s.b,pinOf(s.k))>dist(teeOf(s.k),pinOf(s.k))*1.5+60 || !(s.b[0]>-60 && s.b[1]>-60 && s.b[0]<W+60 && s.b[1]<Hh+60))) s.b = null; return s.b || teeOf(s.k); };
 const dist = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]);
 /* Fahne: jeden Tag eine andere Stelle auf dem Grün, mindestens 3 m vom Rand */
 const PIN = {}; const pinOf = k => { const day = new Date().toISOString().slice(0,10), key = k+day+(C.S.simPin||''); if (PIN[key]) return PIN[key]; feats();
@@ -178,12 +178,12 @@ const trees = sc => { const near = TREES.filter(t => t.inner), far = TREES.filte
   for (const o of [trunk,cA,cB,cC]) { o.castShadow = hi; sc.add(o); } sc.add(fA); R.treeMeshes = [trunk,cA,cB,cC]; };
 const build = () => { feats(); const r = new T3.WebGLRenderer({antialias:true,powerPreference:'high-performance'}); r.setPixelRatio(Math.min(1.75,devicePixelRatio)); r.outputColorSpace = T3.SRGBColorSpace;
   r.toneMapping = T3.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.shadowMap.enabled = SIM.q==='hoch'; r.shadowMap.type = T3.PCFSoftShadowMap;
-  const sc = new T3.Scene(), cam = new T3.PerspectiveCamera(50,1,.05,6000); R = {r,sc,cam,parts:[]};
+  const sc = new T3.Scene(), cam = new T3.PerspectiveCamera(50,1,.25,5000); R = {r,sc,cam,parts:[]};
   /* Himmel: Verlauf, Sonne, Wolken */
   const skyM = new T3.ShaderMaterial({side:T3.BackSide,depthWrite:false,fog:false,uniforms:{sun:{value:new T3.Vector3(SUN[0],SUN[2],-SUN[1]).normalize()}},
     vertexShader:'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader:'uniform vec3 sun; varying vec3 vP; void main(){ float h = max(vP.y,0.); vec3 c = mix(vec3(.80,.88,.90),vec3(.30,.55,.86),pow(h,.55)); float s = max(dot(vP,sun),0.); c += vec3(1.,.9,.7)*(pow(s,600.)*2.5+pow(s,8.)*.18); gl_FragColor = vec4(c,1.); }'});
-  R.sky = new T3.Mesh(new T3.SphereGeometry(4000,32,16),skyM); sc.add(R.sky); sc.fog = new T3.Fog(0xccdfe3,320,2600);
+  skyM.depthTest = false; R.sky = new T3.Mesh(new T3.SphereGeometry(1000,32,16),skyM); R.sky.renderOrder = -10; R.sky.frustumCulled = false; sc.add(R.sky); sc.background = new T3.Color(0xccdfe3); sc.fog = new T3.Fog(0xccdfe3,320,2600);
   const ct = cloudTex(); for (let i=0;i<16;i++) { const sp = new T3.Sprite(new T3.SpriteMaterial({map:ct,transparent:true,opacity:.85,depthWrite:false,fog:false})), a = Math.random()*Math.PI*2, d = 900+Math.random()*1600;
     sp.position.set(W/2+Math.cos(a)*d,380+Math.random()*320,-Hh/2+Math.sin(a)*d); sp.scale.set(520+Math.random()*420,200+Math.random()*120,1); sc.add(sp); }
   sc.add(new T3.HemisphereLight(0xdcefff,0x4c6a34,1.05)); const sun = new T3.DirectionalLight(0xfff0d6,2.5); sun.castShadow = SIM.q==='hoch';
