@@ -36,7 +36,7 @@ const SHARE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" strok
 const GEAR = '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" /></svg>';
 const DIRS = ['N','NO','O','SO','S','SW','W','NW'], DIRL = ['Norden','Nordost','Osten','Südost','Süden','Südwest','Westen','Nordwest'];
 
-const VER = '2026-12-26.2'; window.VERS = VER; /* muss zu version.json passen */
+const VER = '2026-12-26.3'; window.VERS = VER; /* muss zu version.json passen */
 const EMBED = window.self !== window.top || /claude/.test(location.hostname);
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -603,8 +603,11 @@ $('iBtn').onclick = () => openInfo();
   addEventListener('click', e => { if (Date.now()-swAt<400 && e.target.closest('.top,#plate,#rec')) { e.stopPropagation(); e.preventDefault(); } },true); }
 $('grBtn').onclick = () => openGreen();
 /* Kamera: hinten Entfernung messen, vorne Schwung filmen */
-const camMode = m => { S.camMode = m; save(); for (const b of document.querySelectorAll('[data-cm]')) b.setAttribute('aria-pressed',b.dataset.cm===m); $('camDist').hidden = m!=='dist'; $('camSwing').hidden = m!=='swing'; $('swHand').innerHTML = [['R','Rechtshänder'],['L','Linkshänder']].map(([k,t]) => `<button data-hand="${k}" aria-pressed="${(S.hand||'R')===k}">${t}</button>`).join(''); };
-document.addEventListener('click', e => { const b = e.target.closest('[data-cm],[data-hand],[data-swv],#swGo,#swLive'); if (!b) return; if (b.dataset.cm) camMode(b.dataset.cm); else if (b.dataset.swv) { S.swView = b.dataset.swv; save(); camMode('swing'); } else if (b.dataset.hand) { S.hand = b.dataset.hand; save(); camMode('swing'); } else if (b.id==='swGo') { show('cam'); camMode('swing'); } else if (b.id==='swLive') SWING.swLive(); });
+const camMode = m => { S.camMode = m; save(); for (const b of document.querySelectorAll('[data-cm]')) b.setAttribute('aria-pressed',b.dataset.cm===m); $('camDist').hidden = m!=='dist'; $('camSwing').hidden = m!=='swing'; $('swHand').innerHTML = [['R','Rechtshänder'],['L','Linkshänder']].map(([k,t]) => `<button data-hand="${k}" aria-pressed="${(S.hand||'R')===k}">${t}</button>`).join('');
+  const cm = S.swMode==='clean'; $('swMode').innerHTML = [['norm','Normal'],['clean','Langsam & sauber']].map(([k,t]) => `<button data-swm="${k}" aria-pressed="${(S.swMode||'norm')===k}">${t}</button>`).join('');
+  $('swClean').hidden = !cm; if (cm) $('swClubs').innerHTML = CLUBS.filter(c => S.inBag.includes(c[0])).map(c => `<button data-swc="${c[0]}" aria-pressed="${(S.swClub||'i7')===c[0]}">${c[4]}</button>`).join('');
+  $('swViews').innerHTML = [['auto','Automatisch'],['face','Von vorne'],['dtl','Von hinten'],['tgt','Von der Zielseite']].map(([k,t]) => `<button data-swv="${k}" aria-pressed="${(S.swView||'auto')===k}">${t}</button>`).join(''); };
+document.addEventListener('click', e => { const b = e.target.closest('[data-cm],[data-hand],[data-swv],[data-swm],[data-swc],#swGo,#swLive'); if (!b) return; if (b.dataset.cm) camMode(b.dataset.cm); else if (b.dataset.swm) { S.swMode = b.dataset.swm; save(); camMode('swing'); } else if (b.dataset.swc) { S.swClub = b.dataset.swc; save(); camMode('swing'); } else if (b.dataset.swv) { S.swView = b.dataset.swv; save(); camMode('swing'); } else if (b.dataset.hand) { S.hand = b.dataset.hand; save(); camMode('swing'); } else if (b.id==='swGo') { show('cam'); camMode('swing'); } else if (b.id==='swLive') SWING.swLive(); });
 setTimeout(() => camMode(S.camMode||'dist'));
 $('swFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) SWING.swFile(f); });
 $('swSlowF').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) SWING.swSlow(f); });

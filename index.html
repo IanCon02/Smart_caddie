@@ -107,6 +107,9 @@ button{transition:background-color .15s,color .15s,transform .12s}button:active{
    <h2>Schwung filmen</h2>
    <p class="mute" style="margin-top:6px">Mit der Frontkamera. Die App erkennt deinen Körper, zeigt dir die vier Phasen und sagt, was du verbessern kannst. Das Video bleibt auf dem Handy.</p>
    <p class="mute">Ich schwinge als</p><div class="chips" id="swHand"></div>
+   <p class="mute">Modus</p><div class="chips" id="swMode"></div>
+   <div id="swClean" hidden><p class="mute" style="margin-top:8px">Langsam schwingen, etwa drei Sekunden bis oben. Von vorne zeigt die App, wo der Schläger aufkommt und wo der Ball liegen soll, von hinten die Schwungbahn und wohin der Ball fliegt. Mit welchem Schläger?</p><div class="chips" id="swClubs"></div></div>
+   <p class="mute">Kamera steht</p><div class="chips" id="swViews"></div>
    
    <div class="row" style="margin-top:14px"><button class="btn red" id="swLive">Aufnehmen</button><label class="btn lt" style="position:relative;flex:1 1 140px">Video aus Fotos<input type="file" id="swFile" accept="video/*" style="position:absolute;inset:0;opacity:0"></label></div>
    <button class="swslow simgo" data-simgo><span class="hubi"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18c4-3 8-4 18-3"/><path d="M14 15V4l5 2.5-5 2.5"/><circle cx="7" cy="12" r="1.6" fill="currentColor"/></svg></span><span><b>Platz-Simulator</b><small>Spiel Schleife A vom Hetzenhof in 3D. Dein Schwung bestimmt Weite und Richtung.</small></span></button>

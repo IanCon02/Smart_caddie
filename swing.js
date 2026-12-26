@@ -44,6 +44,13 @@ const phases = (fr,k = 1) => {
 /* ---------- Prüfungen ----------
    pose: welche Golfer-Haltung als Bild, hi: was daran rot, body: Körperkarte, w: Gewicht im Score, bones: Skelett-Teile im Video */
 const ARM_L = [[11,13],[13,15]], ARM_R = [[12,14],[14,16]], LEGS = [[23,25],[25,27],[24,26],[26,28]], HIPS = [[23,24]];
+/* Langsam & sauber: Schlägerlänge (m) und Sollwerte je Schläger. Ballposition: 0 = hinterer Fuß, 1 = vorderer Fuß.
+   tief: tiefster Punkt in cm vor dem Ball (minus = davor), Winkel: Eintreffwinkel in Grad (minus = abwärts), Neigung: Schaft nach vorn in Grad, Stand: × Schulterbreite */
+const CLUBL = {d:1.15,w3:1.09,w5:1.07,h4:1.02,h5:1.0,i4:.98,i5:.97,i6:.96,i7:.94,i8:.93,i9:.91,pw:.9,gw:.9,aw:.9,sw:.89,lw:.88};
+const IDEAL = k => k==='d' ? {pos:[.85,1],low:[-10,-1],att:[1,5],lean:[-6,4],wid:[1.1,1.6]} : k[0]==='w' ? {pos:[.7,.88],low:[-3,5],att:[-3,1],lean:[-2,6],wid:[1,1.4]} : k[0]==='h' ? {pos:[.6,.78],low:[0,7],att:[-4,0],lean:[0,8],wid:[.95,1.3]}
+  : ['i4','i5'].includes(k) ? {pos:[.55,.7],low:[2,9],att:[-5,-1],lean:[3,12],wid:[.9,1.25]} : ['i6','i7'].includes(k) ? {pos:[.47,.62],low:[3,10],att:[-6,-2],lean:[4,14],wid:[.85,1.2]}
+  : ['i8','i9','pw'].includes(k) ? {pos:[.42,.57],low:[3,10],att:[-7,-3],lean:[5,15],wid:[.8,1.1]} : {pos:[.38,.55],low:[2,8],att:[-8,-3],lean:[4,14],wid:[.7,1.05]};
+const TORSO_M = .52;   // Rumpflänge (Schulter- bis Hüftmitte) in Metern, für die Umrechnung in cm
 const CHK = {
   stance:{t:'Standbreite', area:'Haltung', ph:'addr', w:.7, pose:['face','addr'], hi:['legs'], body:['thighs','calves'], bones:LEGS, good:'Stand ist gut breit',
     tip:'Füße etwa schulterbreit, mit dem Driver etwas breiter. Zu schmal kostet Halt, zu breit blockiert die Drehung.'},
@@ -57,6 +64,15 @@ const CHK = {
     tip:'Das Becken darf etwa halb so weit drehen wie die Schultern. Lass das rechte Knie leicht gebeugt.'},
   arm:{t:'Linker Arm oben gestreckt', area:'Arme', ph:'top', w:.8, pose:['face','top'], hi:['lead'], body:['arms'], bones:'lead', good:'Linker Arm bleibt lang',
     tip:'Der linke Arm bleibt oben lang, ohne steif zu werden. Lieber etwas kürzer ausholen als den Arm knicken.'},
+  low:{t:'Aufkommpunkt', area:'Schläger', ph:'imp', w:1.6, hi:['lead'], body:['arms','core'], bones:'lead', good:'Tiefster Punkt liegt richtig', tip:'Der tiefste Punkt des Schwungs soll bei Eisen kurz nach dem Ball liegen. Gewicht im Abschwung früh aufs vordere Bein, Hände vor dem Ball halten, dann trifft der Schläger erst den Ball und dann den Boden.'},
+  attack:{t:'Eintreffwinkel', area:'Schläger', ph:'imp', w:1.1, hi:['lead'], body:['arms'], bones:'lead', approx:1, good:'Schläger kommt im passenden Winkel', tip:'Bei Eisen leicht abwärts treffen, beim Driver leicht aufwärts. Abwärts: Gewicht vorne und Hände vor dem Ball. Aufwärts mit dem Driver: Ball weiter vorne, Kopf hinter dem Ball lassen.'},
+  lean:{t:'Hände vor dem Ball', area:'Schläger', ph:'imp', w:1, hi:['lead'], body:['arms'], bones:'lead', approx:1, good:'Hände führen den Schläger', tip:'Im Treffmoment sollen die Hände bei Eisen ein Stück vor dem Schlägerkopf sein. Nicht mit den Handgelenken schaufeln, sondern den Körper vorne drehen lassen.'},
+  ballpos:{t:'Ballposition', area:'Stand', ph:'addr', w:1.3, hi:['legs'], body:['calves'], bones:LEGS, good:'Ball liegt an der richtigen Stelle', tip:'Je länger der Schläger, desto weiter vorne liegt der Ball: Eisen 7 etwa in der Mitte, Driver an der vorderen Ferse.'},
+  width:{t:'Standbreite für den Schläger', area:'Stand', ph:'addr', w:.7, hi:['legs'], body:['thighs','calves'], bones:LEGS, good:'Standbreite passt zum Schläger', tip:'Driver etwas breiter als die Schultern, mittlere Eisen etwa schulterbreit, Wedges etwas schmaler.'},
+  smooth:{t:'Gleichmäßige Bewegung', area:'Sauberkeit', ph:'top', w:1.2, hi:['lead'], body:['arms','shoulders'], bones:'lead', good:'Schwingt ruhig und gleichmäßig', tip:'Langsam und ohne Ruckeln durchschwingen, auch oben nicht abrupt umkehren. Lieber noch langsamer, dafür ohne Stocken.'},
+  slow:{t:'Langsam genug', area:'Sauberkeit', ph:'top', w:.6, hi:[], body:[], bones:[], good:'Schön langsam', tip:'Im Sauber-Modus bewusst langsam schwingen, etwa drei Sekunden bis oben. So sieht die Kamera jede Phase genau.'},
+  path:{t:'Schwungbahn', area:'Richtung', ph:'imp', w:1.4, hi:['shoulders'], body:['shoulders','core'], bones:[[11,12]], approx:1, good:'Bahn kommt von innen', tip:'Im Abschwung die Hände tiefer und näher am Körper herunterbringen als beim Ausholen. Erst die Hüfte drehen, dann die Schultern, nicht mit den Schultern nach vorne werfen.'},
+  reach:{t:'Abstand zum Ball', area:'Stand', ph:'addr', w:.9, hi:['torso'], body:['back','arms'], bones:'lead', good:'Arme hängen locker unter den Schultern', tip:'Die Arme sollen beim Ansprechen locker unter den Schultern hängen. Stehst du zu weit weg, greifst du nach dem Ball, zu nah wird es eng.'},
   rise:{t:'Höhe halten im Treffmoment', area:'Kopf', ph:'imp', w:1.2, pose:['face','imp'], hi:['head','torso'], body:['core','back'], bones:[], spine:1, head:1, good:'Bleibt im Treffmoment unten',
     tip:'Bleib im Treffmoment so tief wie beim Ansprechen. Die Brust bleibt über dem Ball, bis er weg ist.'},
   shift:{t:'Gewicht nach vorne', area:'Gewicht', ph:'fin', w:1.2, pose:['face','fin'], hi:['hips','legs'], body:['thighs','glutes'], bones:[...LEGS,...HIPS], good:'Gewicht kommt aufs vordere Bein',
@@ -78,10 +94,11 @@ const sev = (v,lo,hi,sc) => v<lo ? clamp((lo-v)/sc,.25,1) : v>hi ? clamp((v-hi)/
 
 const analyze = (raw,ar,opt = {}) => {
   if (raw.length<15) return {err:'Zu kurz. Fang beim Ansprechen an und hör nach dem Finish auf.'};
-  const fr = smooth(norm(raw,ar)), P = phases(fr,opt.slow?6:1), T = P.T, A = fr[P.addr], Tp = fr[P.top], I = fr[P.imp], F = fr[P.fin];
+  const fr = smooth(norm(raw,ar)), P = phases(fr,opt.slow?6:opt.clean?4:1), T = P.T, A = fr[P.addr], Tp = fr[P.top], I = fr[P.imp], F = fr[P.fin];
   if (!(P.top>P.start && P.imp>P.top)) return {err:'Ich finde keinen vollständigen Schwung. Steh ganz im Bild, auch Füße und Hände.'};
-  const shW = dst(A.p[J.ls],A.p[J.rs]), view = shW/T>.42 ? 'face' : 'dtl';
-  const Rh = window.CAD.S.hand!=='L', lead = Rh ? {s:J.ls,e:J.le,w:J.lw,h:J.lh,a:J.la} : {s:J.rs,e:J.re,w:J.rw,h:J.rh,a:J.ra}, trail = Rh ? {h:J.rh,a:J.ra} : {h:J.lh,a:J.la};
+  const shW = dst(A.p[J.ls],A.p[J.rs]), Rh = window.CAD.S.hand!=='L', fc = shW/T, side = Math.sign(A.p[J.nose][0]-hipM(A)[0]) || 1;
+  const auto = fc>.42 ? 'face' : (Rh ? side>0 : side<0) ? 'dtl' : 'tgt', view = opt.view || auto, sure = opt.view ? 1 : fc>.5 || fc<.34 ? 1 : 0;
+  const lead = Rh ? {s:J.ls,e:J.le,w:J.lw,h:J.lh,a:J.la} : {s:J.rs,e:J.re,w:J.rw,h:J.rh,a:J.ra}, trail = Rh ? {h:J.rh,a:J.ra} : {h:J.lh,a:J.la};
   const tgt = Math.sign(A.p[lead.h][0]-A.p[trail.h][0]) || 1;
   const out = [], add = (k,s,v,x = {}) => out.push({k,s,ok:s===0,v,...CHK[k],...x});
   const tb = fr[P.top].t-fr[P.addr].t, td = fr[P.imp].t-fr[P.top].t, tr = td>0 ? tb/td : 0, pc = x => `${Math.round(x*100)} %`;
@@ -103,14 +120,57 @@ const analyze = (raw,ar,opt = {}) => {
     const lo = ta-tiltOf(I); add('keep', sev(lo,-90,10,15), lo>2 ? `${Math.round(lo)}° aufgerichtet` : 'gehalten', {bad:'Oberkörper richtet sich zu früh auf'});
     const hh = (A.p[J.nose][1]-I.p[J.nose][1])/T; add('rise', sev(Math.abs(hh),-1,.12,.2), `${pc(Math.abs(hh))} der Rumpflänge ${hh>0?'höher':'tiefer'}`, {bad:hh>0?'Kopf kommt im Treffmoment hoch':'Kopf taucht im Treffmoment ab'});
   }
-  if (!opt.slow) add('tempo', sev(tr,2,4.2,1.5), tr ? `${tr.toFixed(1).replace('.',',')} zu 1` : '–', {bad:tr<2?'Ausholen ist hastig':'Abschwung ist zögerlich'});
+  const cl = opt.clean ? cleanCheck({fr,P,T,A,I,Tp,shW,lead,trail,tgt,view,add,Rh,club:opt.clean}) : null;
+  if (!opt.slow && !opt.clean) add('tempo', sev(tr,2,4.2,1.5), tr ? `${tr.toFixed(1).replace('.',',')} zu 1` : '–', {bad:tr<2?'Ausholen ist hastig':'Abschwung ist zögerlich'});
   const end = fr.filter(f => f.t>=F.t-500 && f.t<=F.t+200), wob = end.length>3 ? Math.max(...end.map(f => dst(hipM(f),hipM(end[0]))))/T : 0;
   add('bal', sev(wob,-1,.12,.2), wob<.12 ? 'steht' : 'wackelt', {bad:'Finish wackelt'});
   /* Score: 10 minus gewichtete Abweichung, auf halbe Punkte gerundet */
   const sc = list => { const W = list.reduce((s,c) => s+c.w,0); return W ? Math.round(clamp(10-14*list.reduce((s,c) => s+c.w*c.s,0)/W,0,10)*2)/2 : null; };
   const score = sc(out), byPh = Object.fromEntries(['addr','top','imp','fin'].map(k => [k,sc(out.filter(c => c.ph===k))]));
-  return {view, P, fr, checks:out, ar, when:Date.now(), score, byPh, tilt:fr.map(tiltOf), tempo:tr, dur:{b:Math.round(tb),d:Math.round(td)}};
+  return {view, auto, sure, raw, opt, clean:cl, P, fr, checks:out, ar, when:Date.now(), score, byPh, tilt:fr.map(tiltOf), tempo:tr, dur:{b:Math.round(tb),d:Math.round(td)}};
 };
+/* Langsam & sauber. Den Schläger sieht die Kamera nicht: Der Schlägerkopf wird als Verlängerung der Linie
+   vordere Schulter → Hände um die Schlägerlänge geschätzt. Das stimmt von vorne gefilmt im unteren Teil des Schwungs gut. */
+const cleanCheck = ({fr,P,T,A,I,Tp,shW,lead,trail,tgt,view,add,Rh,club}) => { const id = IDEAL(club), cm = v => v/T*TORSO_M*100, o = {club,id,view};
+  /* Eichung beim Ansprechen: dort liegt der Schläger auf dem Boden. Die Linie Schulter → Hände wird bis zum Boden verlängert,
+     das ist die Ballposition und die sichtbare Länge des Schlägers in diesem Bild. */
+  const gY = Math.max(A.p[J.lf][1],A.p[J.rf][1],A.p[J.la][1]+.05*T), hA = hands(A), sA = A.p[lead.s], dA = [hA[0]-sA[0],hA[1]-sA[1]];
+  const tA = dA[1]>1e-3 ? (gY-hA[1])/dA[1] : 1, ball0 = [hA[0]+dA[0]*tA,gY], Lp = Math.max(.3*T,dst(ball0,hA));
+  const ch = f => { const h = hands(f), s = f.p[lead.s], d = dst(h,s)||1e-3; return [h[0]+(h[0]-s[0])/d*Lp,h[1]+(h[1]-s[1])/d*Lp]; };
+  const C = fr.map(ch), sp = fr.map((f,i) => i ? dst(hands(f),hands(fr[i-1]))/T/Math.max(.004,(f.t-fr[i-1].t)/1000) : 0);
+  /* gleichmäßig: Einbrüche im Handtempo zählen, außer am Umkehrpunkt oben */
+  const av = sp.map((_,i) => { const a = sp.slice(Math.max(0,i-2),i+3); return a.reduce((x,y) => x+y,0)/a.length; }), tb = fr[P.top].t-fr[P.start].t; let bumps = 0;
+  for (let i = P.start+3; i<P.imp-2; i++) { if (Math.abs(fr[i].t-fr[P.top].t)<Math.max(250,tb*.18)) continue; const pre = Math.max(...av.slice(Math.max(P.start,i-8),i)), post = Math.max(...av.slice(i+1,i+9)); if (av[i]<av[i-1] && av[i]<=av[i+1] && av[i]<.72*Math.min(pre,post) && Math.min(pre,post)>.4) { bumps++; i += 5; } }
+  add('smooth', bumps===0 ? 0 : bumps===1 ? .35 : clamp(.35+bumps*.2,0,1), bumps ? `${bumps}× gestockt` : 'kein Stocken', {bad:'Bewegung stockt unterwegs'}); o.bumps = bumps;
+  add('slow', tb<1200 ? clamp((1200-tb)/800,.25,1) : 0, `${(tb/1000).toFixed(1).replace('.',',')} s bis oben`, {bad:'Ausholen ist für den Sauber-Modus zu schnell'}); o.tb = tb;
+  if (view==='face') {
+    const ball = ball0, ta = A.p[trail.a][0], la = A.p[lead.a][0], pos = (ball[0]-ta)/((la-ta)||1e-3), wid = Math.abs(la-ta)/shW, stW = Math.abs(cm(la-ta));
+    const pm = (id.pos[0]+id.pos[1])/2, shift = (pm-pos)*stW; o.pos = pos; o.shift = shift; o.wid = wid; o.ball = ball; o.ground = gY;
+    add('ballpos', sev(pos,id.pos[0],id.pos[1],.25), `${Math.round(clamp(pos,0,1.2)*100)} % zum vorderen Fuß`, {bad:pos<id.pos[0] ? `Ball liegt etwa ${Math.round(Math.abs(shift))} cm zu weit hinten` : `Ball liegt etwa ${Math.round(Math.abs(shift))} cm zu weit vorne`});
+    add('width', sev(wid,id.wid[0],id.wid[1],.35), `${wid.toFixed(1).replace('.',',')} × Schulterbreite`, {bad:wid<id.wid[0]?'Stand ist für diesen Schläger schmal':'Stand ist für diesen Schläger breit'});
+    /* tiefster Punkt: nur Bilder, in denen die Hände unten sind */
+    const hy0 = hands(A)[1]; let lo = -1; for (let i = P.top; i<=P.fin; i++) if (hands(fr[i])[1]>hy0-.3*T && (lo<0 || C[i][1]>C[lo][1])) lo = i;
+    if (lo>=0) { const low = cm((C[lo][0]-ball[0])*tgt); o.low = low; o.lo = lo;
+      add('low', sev(low,id.low[0],id.low[1],8), low>=0 ? `${Math.round(low)} cm nach dem Ball` : `${Math.round(-low)} cm vor dem Ball`, {bad:low<id.low[0] ? 'Tiefster Punkt liegt zu weit hinten, der Schläger kommt vor dem Ball auf' : 'Tiefster Punkt liegt sehr weit vorne'});
+      let j = -1; for (let i = P.top+1; i<=lo+3 && i<fr.length-1; i++) if ((C[i][0]-ball[0])*tgt>=0 && (C[i-1][0]-ball[0])*tgt<0) { j = i; break; } if (j<0) j = Math.max(P.top+1,Math.min(lo,P.imp));
+      /* Eintreffwinkel aus Kreisbogen: tiefster Punkt d hinter dem Ball, Radius Schulter bis Schlägerkopf */
+      const Rr = cm(dst(sA,ball0)), att = -Math.asin(clamp(low/(Rr||150),-.5,.5))/rad; o.att = att; o.j = j;
+      add('attack', sev(att,id.att[0],id.att[1],4), `etwa ${att>0?'+':''}${Math.round(att)}°`, {bad:att<id.att[0] ? 'Kommt sehr steil von oben' : club==='d' ? 'Driver trifft nicht aufwärts' : 'Kommt flach oder aufwärts, eher ein dünner Treffer'});
+      const h = hands(fr[j]), ln = Math.atan2((h[0]-C[j][0])*tgt,C[j][1]-h[1])/rad; o.lean = ln; add('lean', sev(ln,id.lean[0],id.lean[1],6), `${Math.round(ln)}° Schaftneigung`, {bad:ln<id.lean[0] ? 'Hände sind im Treffmoment hinter dem Schlägerkopf' : 'Schaft lehnt sehr stark nach vorne'}); }
+  } else {
+    /* von hinten oder von der Zielseite: Weg der Hände im Abschwung gegen den beim Ausholen, auf gleicher Höhe */
+    const bs = Math.sign(A.p[J.nose][0]-hipM(A)[0]) || 1, y0 = shM(A)[1], y1 = hipM(A)[1], X = (i0,i1,y) => { for (let i = i0+1; i<=i1; i++) { const a = hands(fr[i-1]), b = hands(fr[i]); if ((a[1]-y)*(b[1]-y)<=0 && a[1]!==b[1]) return a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]); } return null; };
+    const ds = []; for (let k = 1; k<=5; k++) { const y = y0+(y1-y0)*k/6, xb = X(P.start,P.top,y), xd = X(P.top,P.imp+2,y); if (xb!=null && xd!=null) ds.push((xd-xb)*bs/T); }
+    if (ds.length>=2) { const d = ds.reduce((x,y) => x+y,0)/ds.length, path = clamp(-d*45,-15,15); o.path = path; o.dd = d;
+      add('path', sev(path,-2,6,5), path<-2 ? `etwa ${Math.round(-path)}° von außen` : path>6 ? `etwa ${Math.round(path)}° von innen` : 'neutral bis leicht von innen', {bad:path<-2 ? 'Abschwung kommt von außen über die Ebene' : 'Kommt sehr stark von innen'}); }
+    const hd = (hands(A)[0]-shM(A)[0])*bs/T; o.reach = hd; add('reach', sev(hd,-.03,.3,.15), hd>.3 ? 'Hände weit vor den Schultern' : hd<-.03 ? 'Hände hinter den Schultern' : 'Arme hängen gut', {bad:hd>.3 ? 'Steht zu weit weg vom Ball' : 'Steht zu nah am Ball'});
+  }
+  o.C = C; return o; };
+/* Richtung des Balls aus der Bahn, wenn die Schlagfläche gerade steht (die sieht die Kamera nicht) */
+const flight = (path,Rh) => { if (path==null) return null; const L = Rh ? 'links' : 'rechts', Rr = Rh ? 'rechts' : 'links';
+  return path<-2 ? {k:'out',t:`Startet eher ${L} und dreht nach ${Rr}`,n:'Typisch: Slice oder gezogener Ball'} : path>6 ? {k:'in',t:`Startet eher ${Rr} und dreht nach ${L}`,n:'Typisch: Hook oder geschobener Ball'} : path>1.5 ? {k:'draw',t:`Fliegt gerade bis leicht nach ${L} gedreht`,n:'Gute Bahn für einen Draw'} : {k:'str',t:'Fliegt gerade',n:'Neutrale Bahn'}; };
+const VIEWN = {face:'von vorne',dtl:'von hinten',tgt:'von der Zielseite'};
+const aOpt = (o = {}) => { const S = window.CAD.S; return {...o, clean:S.swMode==='clean' ? (S.swClub||'i7') : null, view:S.swView && S.swView!=='auto' ? S.swView : null}; };
 const label = s => s>=8.5 ? ['Stark','good'] : s>=7 ? ['Solide','good'] : s>=5 ? ['Ausbaufähig','mid'] : ['Da geht noch viel','bad'];
 
 /* ---------- Bild zu jedem Punkt: Körperkarte von vorne und hinten, rot ist, was gefordert ist ---------- */
@@ -206,21 +266,30 @@ const swLoop = () => { const v = $('swV'); let lastT = -1; const loop = () => { 
       if (now-(SW.gT||0)>200) { SW.gT = now; gestOf(v,f).then(x => { if (SW.st!=='pause') return; const k = x?.k;
         SW.th = k==='Thumb_Up' ? (SW.th||0)+1 : 0; if (SW.th>=2) { SW.th = 0; window.SND?.play('ready'); return swArm(SW.sim ? (SW.sim.putt ? 'Stell dich zum Putten hin' : 'Stell dich an den Ball') : 'Bereit für den nächsten Schwung'); }
         if (k==='Closed_Fist' && x.low) SW.fist = now; else if (k==='Open_Palm' && x.low && now-(SW.fist||0)<2500 && now-(SW.drop||0)>2000) { SW.drop = now; SW.fist = 0; window.SND?.play('plop'); SW.sim?.onDrop?.(); swStat(SW.sim ? 'Ball liegt. Daumen hoch zum Schlagen' : 'Ball liegt'); } }); } return; }
-    drawSk(g,f,W,H,() => SW.st==='rec' ? '#ff4b26' : '#fff',3.5,.85); SW.buf.push(f); SW.buf = SW.buf.filter(x => now-x.t<(SW.st==='rec'?20000:2500));
+    drawSk(g,f,W,H,() => SW.st==='rec' ? '#ff4b26' : '#fff',3.5,.85); SW.buf.push(f); SW.buf = SW.buf.filter(x => now-x.t<(SW.st==='rec'?27000:2500)); if (SW.st==='wait' && !SW.sim && window.CAD.S.swMode==='clean') liveGuide(g,f,W,H);
     const calm = ms => { const b = SW.buf.filter(x => now-x.t<ms); return b.length>6 && b.every(x => dst(hands(x),hands(f))<.07*T); };
     if (SW.st==='wait') { const kn = (f.p[J.lk][1]+f.p[J.rk][1])/2, hy = hands(f)[1], low = hy>hipM(f)[1]-.3*T && hy<kn+.02*T;
       const hint = setup(v,f); if (!visible(f)) swStat('Ganz in den Rahmen, auch Füße und Hände'); else if (hint) swStat(hint); else if (!(calm(800) && low)) swStat(SW.sim?.putt ? 'Stell dich ruhig zum Putten hin' : 'Stell dich ruhig an den Ball');
       else { SW.st = 'count'; SW.cs = now; SW.cn = 4; ghost(0); if (!SW.sim) swRecStart(); swStat('Bleib so stehen'); } }
     if (SW.st==='count') { if (!visible(f)) return swReset('Ganz in den Rahmen, auch Füße und Hände');
-      const k = 3-Math.floor((now-SW.cs)/1000); if (k!==SW.cn) { SW.cn = k; if (k>0) count(k); else { count('Los'); SW.st = 'rec'; SW.go = now; SW.swung = 0; SW.hA = hands(f); SW.mx = 0; swStat(SW.sim ? (SW.sim.putt ? 'Putte jetzt' : 'Schlag ab') : 'Aufnahme läuft, schlag ab'); setTimeout(() => SW.st==='rec' && count(0),800); } } }
+      const k = 3-Math.floor((now-SW.cs)/1000); if (k!==SW.cn) { SW.cn = k; if (k>0) count(k); else { count('Los'); SW.st = 'rec'; SW.go = now; SW.swung = 0; SW.hA = hands(f); SW.mx = 0; swStat(SW.sim ? (SW.sim.putt ? 'Putte jetzt' : 'Schlag ab') : window.CAD.S.swMode==='clean' ? 'Langsam und sauber schwingen' : 'Aufnahme läuft, schlag ab'); setTimeout(() => SW.st==='rec' && count(0),800); } } }
     else if (SW.st==='rec') { const hy = hands(f)[1], sy = shM(f)[1];
-      if (!SW.swung && hy<sy) { SW.swung = 1; SW.upAt = now; } else if (SW.swung===1 && hy>hipM(f)[1]-.3*T) SW.swung = 2;
+      if (!SW.swung && hy<sy) { SW.swung = 1; SW.upAt = now; } else if (SW.swung===1 && hy>hipM(f)[1]-.3*T) SW.swung = 2; else if (SW.swung===2 && hy<sy) SW.swung = 3;
+      const cleanM = !SW.sim && window.CAD.S.swMode==='clean', lim = cleanM ? 25000 : 15000;
       if (SW.sim) SW.mx = Math.max(SW.mx,dst(hy0(f),SW.hA)/T);
       if (SW.sim && !SW.swung && SW.mx>.16 && calm(700) && now-SW.go>900) { SW.st = 'done'; count(0); swStat('Werte aus …'); setTimeout(swFinish,50); }
-      else if (SW.swung && calm(900) && now-SW.upAt>900 && now-SW.go>1200) { SW.st = 'done'; count(0); swStat('Werte aus …'); setTimeout(swFinish,200); }
-      else if (now-SW.go>15000) SW.swung ? (SW.st = 'done', swStat('Werte aus …'), setTimeout(swFinish,200)) : swReset('Kein Schwung erkannt. Nochmal an den Ball'); } };
+      else if (SW.swung && (!cleanM || SW.swung===3) && calm(900) && now-SW.upAt>900 && now-SW.go>1200) { SW.st = 'done'; count(0); swStat('Werte aus …'); setTimeout(swFinish,200); }
+      else if (now-SW.go>lim) SW.swung ? (SW.st = 'done', swStat('Werte aus …'), setTimeout(swFinish,200)) : swReset('Kein Schwung erkannt. Nochmal an den Ball'); } };
   loop(); };
 const hy0 = f => hands(f);
+const liveGuide = (g,f,W,H) => { const S = window.CAD.S, k = S.swClub||'i7', id = IDEAL(k), T = torso(f), shW = dst(f.p[J.ls],f.p[J.rs]); if (shW/T<.42 && S.swView!=='face' || S.swView==='dtl' || S.swView==='tgt') return;
+  const Rh = S.hand!=='L', lead = Rh ? {s:J.ls,a:J.la} : {s:J.rs,a:J.ra}, ta = f.p[Rh?J.ra:J.la][0], la = f.p[lead.a][0], gy = Math.max(f.p[J.lf][1],f.p[J.rf][1],f.p[J.la][1]+.05*T)*H, x = p => p*W;
+  const z0 = ta+(la-ta)*id.pos[0], z1 = ta+(la-ta)*id.pos[1]; g.fillStyle = 'rgba(94,224,122,.35)'; g.fillRect(Math.min(x(z0),x(z1)),gy-8,Math.abs(x(z1)-x(z0)),16); g.strokeStyle = '#5ee07a'; g.lineWidth = 2; g.strokeRect(Math.min(x(z0),x(z1)),gy-8,Math.abs(x(z1)-x(z0)),16);
+  /* geschätzter Schlägerkopf, hier nur in Bildkoordinaten */
+  const h = hands(f), s0 = f.p[lead.s], gyn = Math.max(f.p[J.lf][1],f.p[J.rf][1],f.p[J.la][1]+.05*T), dy = h[1]-s0[1], cx = dy>1e-3 ? h[0]+(h[0]-s0[0])*(gyn-h[1])/dy : h[0]; g.strokeStyle = 'rgba(255,255,255,.8)'; g.setLineDash([6,5]); g.beginPath(); g.moveTo(x(h[0]),h[1]*H); g.lineTo(x(cx),gy); g.stroke(); g.setLineDash([]);
+  const pos = (cx-ta)/((la-ta)||1e-3), ok = pos>=id.pos[0] && pos<=id.pos[1]; g.fillStyle = ok ? '#5ee07a' : '#ffd23f'; g.beginPath(); g.arc(x(cx),gy,7,0,7); g.fill();
+  const now = performance.now(); if (now-(SW.gdT||0)>700) { SW.gdT = now; const cmv = ((id.pos[0]+id.pos[1])/2-pos)*Math.abs(la-ta)/T*TORSO_M*100;
+    if (!ok) swStat(`Ball etwa ${Math.round(Math.abs(cmv))} cm weiter ${cmv>0 ? 'zum vorderen' : 'zum hinteren'} Fuß`); else if ($('swS').textContent.startsWith('Ball etwa')) swStat('Ballposition passt. Ruhig stehen'); } };
 /* Hinweise vor dem Schlag: Licht und Abstand */
 const setup = (v,f) => { const now = performance.now(); if (now-(SW.lumT||0)>1000) { SW.lumT = now; const c = SW.lc ||= Object.assign(document.createElement('canvas'),{width:32,height:18}), g = c.getContext('2d',{willReadFrequently:true});
     try { g.drawImage(v,0,0,32,18); const d = g.getImageData(0,0,32,18).data; let s = 0; for (let i=0;i<d.length;i+=4) s += d[i]*.3+d[i+1]*.59+d[i+2]*.11; SW.lum = s/(d.length/4); } catch {} }
@@ -230,13 +299,13 @@ const setup = (v,f) => { const now = performance.now(); if (now-(SW.lumT||0)>100
 const swReset = msg => { try { SW.rec?.state==='recording' && SW.rec.stop(); } catch {} SW.rec = null; if (SW.sim) { count(0); swStat(msg); clearTimeout(SW.rsT); SW.rsT = setTimeout(() => SW.sim && simPause(),1600); return; } swArm(msg); };
 const swRecStart = () => { SW.t0 = performance.now(); try { const mt = ['video/mp4','video/webm;codecs=vp9','video/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t)); SW.chunks = []; SW.rec = new MediaRecorder(SW.stream, mt ? {mimeType:mt} : undefined); SW.rec.ondataavailable = e => e.data.size && SW.chunks.push(e.data); SW.rec.start(); } catch { SW.rec = null; } };
 const swFinish = async () => { const v = $('swV'), ar = (v.videoWidth||16)/(v.videoHeight||9);
-  if (SW.sim) { const fr = SW.buf.filter(f => f.t>=SW.go-1500), res = analyze(fr,ar), m = shotOf(fr,ar,res); if (!res.err && m?.kind==='full') swKeep(res);
+  if (SW.sim) { const fr = SW.buf.filter(f => f.t>=SW.go-1500), res = analyze(fr,ar,{view:aOpt().view}), m = shotOf(fr,ar,res); if (!res.err && m?.kind==='full') swKeep(res);
     if (!m) { window.SND?.play('miss'); swStat('Nicht erkannt'); return setTimeout(simPause,1200); } SW.st = 'simwait'; cancelAnimationFrame(SW.raf); count(0); swStat('Ball fliegt …'); SW.sim.cb(m,res); return; }
   if (!SW.t0) SW.t0 = SW.go; const fr = SW.buf.filter(f => f.t>=SW.t0-200).map(f => ({...f, vt:Math.max(0,(f.t-SW.t0)/1000)}));
   if (SW.rec && SW.rec.state==='recording') await new Promise(ok => { SW.rec.onstop = ok; SW.rec.stop(); setTimeout(ok,1200); });
   const url = SW.chunks.length ? URL.createObjectURL(new Blob(SW.chunks,{type:SW.rec?.mimeType||'video/mp4'})) : null;
-  let res = null; if (url) { const off = await offline(url,fr,Math.max(0,(SW.go-SW.t0)/1000-1.2)); if (off.length>=20) { const r2 = analyze(off,ar); if (!r2.err) res = r2; } }
-  if (!res) res = analyze(fr,ar); res.mirror = true; res.url = url;
+  let res = null; if (url) { const off = await offline(url,fr,Math.max(0,(SW.go-SW.t0)/1000-1.2)); if (off.length>=20) { const r2 = analyze(off,ar,aOpt()); if (!r2.err) res = r2; } }
+  if (!res) res = analyze(fr,ar,aOpt()); res.mirror = true; res.url = url;
   if (res.err) { quick(null,res.err); return; }
   swKeep(res); SW.session.push(res); quick(res); };
 /* Werte für den Simulator: Art des Schlags, Handtempo (Rumpflängen pro Sekunde), Ausholweite, Qualität */
@@ -294,31 +363,68 @@ const swFile = async (file,slow = false) => { swOpen(); SW.mirror = false; const
   /* 2. fein: 40 Bilder je Sekunde Video, höchstens 700 */
   const step = Math.max(1/40,(t1-t0)/700), fr = [];
   for (let t = t0; t<=t1 && SW.st==='file'; t += step) { const f = await scanAt(v,t); if (f) { fr.push(f); if (fr.length%3===0) { const {W,H,g} = fitC(); g.clearRect(0,0,W,H); drawSk(g,f,W,H,() => '#fff',3,.85); } } swStat(`Werte aus … ${Math.round((t-t0)/((t1-t0)||1)*100)} %`); }
-  if (SW.st!=='file') return; const res = analyze(fr,(v.videoWidth||16)/(v.videoHeight||9),{slow}); res.url = SW.url; res.mirror = false; if (!res.err) swKeep(res); swShow(res); };
+  if (SW.st!=='file') return; const res = analyze(fr,(v.videoWidth||16)/(v.videoHeight||9),aOpt({slow})); res.url = SW.url; res.mirror = false; if (!res.err) swKeep(res); swShow(res); };
 const swOpen = () => { handTxt(); swEl.classList.add('on'); swEl.classList.remove('res','mir'); document.body.classList.add('swOn'); $('swBody').innerHTML = ''; $('swBub').hidden = true; ghost(0); count(0); const c = $('swC'); c.getContext('2d').clearRect(0,0,c.width,c.height); };
 
 /* ---------- Auswertung ---------- */
 const PH = [['addr','Ansprechen'],['take','Ausholen'],['top','Oben'],['imp','Treffmoment'],['fin','Finish']];
 const fmt = n => String(n).replace('.',',');
+const reView = (res,v) => { const n = analyze(res.raw,res.ar,{...res.opt,view:v}); if (n.err) return toast('So lässt sich der Schwung nicht auswerten'); Object.assign(n,{url:res.url,mirror:res.mirror,entry:res.entry});
+  if (res.entry) { res.entry.v = n.view; res.entry.s = n.score; res.entry.c = Object.fromEntries(n.checks.map(c => [c.k,c.ok?1:0])); save(); } const i = (SW.session||[]).indexOf(res); if (i>=0) SW.session[i] = n; swShow(n); };
 const swShow = res => { if (res.err && res.mirror==null) res.mirror = SW.mirror; quick(0); clearTimeout(SW.qT); cancelAnimationFrame(SW.raf); SW.stream?.getTracks().forEach(t => t.stop()); SW.stream = null; const vv = $('swV'); vv.srcObject = null; if (res.url && vv.src!==res.url) vv.src = res.url;
   SW.mirror = !!res.mirror; SW.res = res; SW.st = 'res'; swEl.classList.add('res'); swEl.classList.remove('sum'); swEl.classList.toggle('mir',SW.mirror); swEl.scrollTop = 0;
   if (res.err) { swStat('Nicht erkannt'); SW.mirror = !!res.mirror; $('swBody').innerHTML = `<p>${res.err}</p><div class="row"><button class="btn red" data-sw="again">Nochmal</button><button class="btn lt" data-sw="close">Schließen</button></div>`; bind(res); return; }
   const ch = res.checks, bad = ch.filter(c => !c.ok).sort((a,b) => b.s*b.w-a.s*a.w), good = ch.filter(c => c.ok), [lb,lc] = label(res.score), top = bad[0];
-  swStat(res.view==='face' ? 'Von vorne gefilmt' : 'Von hinten gefilmt');
+  swStat(`${res.clean ? 'Langsam & sauber · ' : ''}${VIEWN[res.view][0].toUpperCase()+VIEWN[res.view].slice(1)} gefilmt`);
   const areas = ['Kopf','Haltung','Drehung','Arme','Gewicht','Rhythmus'].map(a => { const l = ch.filter(c => c.area===a); if (!l.length) return ''; const w = l.filter(c => !c.ok).sort((x,y) => y.s-x.s)[0];
     return `<div class="swa"><span><i class="${w?'no':'ok'}"></i>${a}</span><p>${w ? `${w.bad}, ${w.v}.` : l.map(c => c.good).join('. ')+'.'}</p></div>`; }).join('');
   const card = c => `<div class="swi${c.ok?' done':''}"><div class="swf">${pict(c)}</div><div><b>${c.t}</b><span class="swv">${c.ok?'Passt':'Verbessern'} · ${c.v}${c.approx?' (grob)':''}</span>${c.ok?'':`<p>${c.tip}</p>`}<button class="swph" data-ph="${c.ph}">Im Video zeigen</button></div></div>`;
   $('swBody').innerHTML = `<div class="swctl"><button id="swPlay" aria-label="Abspielen">▶</button><div class="swtl"><input type="range" id="swR" min="0" max="1000" value="0" aria-label="Im Video spulen"><div id="swMk"></div></div><button id="swSlow" aria-pressed="${SW.slow}" aria-label="Zeitlupe">½×</button></div>
     <label class="swfull"><input type="checkbox" id="swFull" ${SW.full?'checked':''}> Ganzer Weg der Hände</label>
+    <div class="swvw"><span>${res.sure ? 'Gefilmt' : 'Nicht ganz sicher, von wo gefilmt. Bitte prüfen:'}</span><div class="chips">${Object.entries(VIEWN).map(([k,t]) => `<button data-rv="${k}" aria-pressed="${res.view===k}">${t}</button>`).join('')}</div></div>
     ${outHtml(res)}<div class="swscore ${lc}"><div><span>Score</span><b>${fmt(res.score)}<small>/10</small></b></div><em>${lb}</em></div>
+    ${cleanHtml(res)}
     <h3>Bildfolge</h3><div class="swseq">${PH.map(([k,n]) => `<button data-ph="${k}"><canvas data-th="${k}" width="168" height="252"></canvas>${res.byPh[k]!=null?`<b class="${label(res.byPh[k])[1]}">${fmt(res.byPh[k])}</b>`:''}<span>${n}</span></button>`).join('')}</div>
     ${top?`<h3>Wichtigster Punkt</h3><div class="swprio"><div class="swf">${pict(top)}</div><div><b>${top.t}</b><p>${top.bad}, ${top.v}. ${top.tip}</p></div></div>`:`<h3>Starker Schwung</h3><p>Alle Punkte, die die App sehen kann, passen.</p>`}
     <h3>Körper</h3><div class="swas">${areas}</div>
     ${bad.length>1?`<h3>Alle Punkte zum Verbessern</h3>${bad.map(card).join('')}`:''}${good.length?`<p class="mute" style="margin-top:14px">Passt schon</p>${good.map(card).join('')}`:''}
-    <p class="mute" style="margin-top:12px">Gemessen nur am Körper. Den Schläger erkennt die App nicht, die farbige Linie ist der Weg deiner Hände. Drehungen sind aus einer Kamera nur grob zu schätzen. ${res.view==='face'?'Von hinten gefilmt prüft die App zusätzlich Haltung und Aufrichten.':'Von vorne gefilmt prüft die App zusätzlich Drehung, Gewicht und Kopf.'}</p>
+    <p class="mute" style="margin-top:12px">Gemessen nur am Körper. Den Schläger erkennt die App nicht, die farbige Linie ist der Weg deiner Hände. Drehungen sind aus einer Kamera nur grob zu schätzen. ${res.view==='face'?'Von hinten gefilmt prüft die App zusätzlich Haltung, Abstand zum Ball und die Schwungbahn.':'Von vorne gefilmt prüft die App zusätzlich Drehung, Gewicht, Kopf, Ballposition und Aufkommpunkt.'}${res.clean ? ' Der Schläger ist aus der Linie Schulter–Hände geschätzt, Zentimeter und Winkel sind deshalb Richtwerte.' : ''}</p>
     <div class="row">${res.mirror?`<button class="btn red" data-sw="again">Weiter schwingen</button><button class="btn lt" data-sw="sum">Serie (${SW.session.length})</button>`:`<button class="btn red" data-sw="again">Nächstes Video</button><button class="btn lt" data-sw="close">Fertig</button>`}</div>`;
   bind(res); thumbs(res); };
 
+const cleanPaint = (g,W,H,res,i) => { const c = res.clean, sx = 1/res.ar, X = p => p*sx*W, Y = p => p*H, f = res.fr[i], Rh = window.CAD.S.hand!=='L', h = hands(f), C = c.C[i], gy = Y(c.ground);
+  g.save(); g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2.5; g.setLineDash([7,5]); g.beginPath(); g.moveTo(X(h[0]),Y(h[1])); g.lineTo(X(C[0]),Math.min(Y(C[1]),gy+6)); g.stroke(); g.setLineDash([]);
+  if (c.ball) { g.fillStyle = '#fff'; g.beginPath(); g.arc(X(c.ball[0]),gy,6,0,7); g.fill(); }
+  if (c.lo!=null && i>=c.lo) { const lx = X(c.C[c.lo][0]); g.strokeStyle = '#4fd1ff'; g.lineWidth = 3; g.beginPath(); g.moveTo(lx,gy-14); g.lineTo(lx,gy+14); g.stroke(); }
+  /* Spur des Schlägerkopfs unten */ g.strokeStyle = 'rgba(79,209,255,.8)'; g.lineWidth = 2; g.beginPath(); let on = 0; for (let k = res.P.top; k<=Math.min(i,res.P.fin); k++) { const q = c.C[k], y = Math.min(Y(q[1]),gy+6); if (y<gy-H*.22) { on = 0; continue; } on ? g.lineTo(X(q[0]),y) : g.moveTo(X(q[0]),y); on = 1; } g.stroke(); g.restore(); };
+/* Grafiken für Langsam & sauber */
+const cleanHtml = res => { const c = res.clean; if (!c) return ''; const Rh = window.CAD.S.hand!=='L', club = (window.CAD.CLUBS.find(x => x[0]===c.club)||[,'Eisen 7'])[1], id = c.id; let h = `<h3>Langsam & sauber · ${club}</h3>`;
+  if (res.view==='face') {
+    if (c.low!=null) { const sc = 4, bx = 150, lx = bx+clamp(c.low,-30,30)*sc, z0 = bx+id.low[0]*sc, z1 = bx+id.low[1]*sc, att = c.att||0, k = Math.tan(att*rad);
+      const pts = []; for (let d = -32; d<=32; d += 4) { const x = lx+d*sc*1.3, y = 97-((d*sc*1.3)**2)/260; pts.push(`${x},${Math.max(8,y)}`); }
+      h += `<div class="cln"><svg viewBox="0 0 300 130" role="img" aria-label="Aufkommpunkt"><rect x="0" y="98" width="300" height="32" fill="#5b9446"/><rect x="${Math.min(z0,z1)}" y="92" width="${Math.abs(z1-z0)}" height="12" rx="3" fill="#5ee07a" opacity=".45"/>
+        <polyline points="${pts.join(' ')}" fill="none" stroke="#4fd1ff" stroke-width="3" stroke-dasharray="6 4"/><circle cx="${bx}" cy="93" r="5" fill="#fff" stroke="#333"/><path d="M${lx} 84v26" stroke="#4fd1ff" stroke-width="3"/>
+        <text x="${bx}" y="80" font-size="11" text-anchor="middle" fill="currentColor">Ball</text><text x="${lx}" y="124" font-size="11" text-anchor="middle" fill="#fff">tiefster Punkt</text><text x="${(z0+z1)/2}" y="20" font-size="11" text-anchor="middle" fill="#5ee07a">gut</text><path d="M${(z0+z1)/2} 24v64" stroke="#5ee07a" stroke-dasharray="2 3"/>
+        <text x="${Rh?290:10}" y="${Rh?60:60}" font-size="11" text-anchor="${Rh?'end':'start'}" fill="currentColor">Ziel ${Rh?'→':'←'}</text></svg>
+        <p><b>${c.low>=0 ? `${Math.round(c.low)} cm nach dem Ball` : `${Math.round(-c.low)} cm vor dem Ball`}</b> · gut wären ${id.low[0]} bis ${id.low[1]} cm${c.att!=null ? ` · Eintreffwinkel etwa ${c.att>0?'+':''}${Math.round(c.att)}° (gut: ${id.att[0]} bis ${id.att[1]}°)` : ''}</p></div>`; }
+    if (c.pos!=null) { const W2 = 240, fx = p => 30+p*W2, a = fx(id.pos[0]), b = fx(id.pos[1]), bp = fx(clamp(c.pos,-.15,1.2)), tf = Rh ? 30 : 270, lf = Rh ? 270 : 30, mir = Rh ? 1 : -1, X = x => Rh ? x : 300-x;
+      h += `<div class="cln"><svg viewBox="0 0 300 120" role="img" aria-label="Stand von oben"><rect x="${Math.min(X(a),X(b))}" y="54" width="${Math.abs(X(b)-X(a))}" height="22" rx="6" fill="#5ee07a" opacity=".4"/>
+        <rect x="${X(30)-9}" y="22" width="18" height="40" rx="9" fill="currentColor" opacity=".55"/><rect x="${X(270)-9}" y="22" width="18" height="40" rx="9" fill="currentColor" opacity=".55"/>
+        <circle cx="${X(bp)}" cy="65" r="7" fill="#fff" stroke="#333"/><text x="${X(30)}" y="14" font-size="10" text-anchor="middle" fill="currentColor">hinterer Fuß</text><text x="${X(270)}" y="14" font-size="10" text-anchor="middle" fill="currentColor">vorderer Fuß</text>
+        <path d="M150 96H${Rh?260:40}" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/><defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs><text x="150" y="112" font-size="10" text-anchor="middle" fill="currentColor">zum Ziel</text></svg>
+        <p><b>Ballposition:</b> ${c.pos>=id.pos[0] && c.pos<=id.pos[1] ? 'passt zum Schläger' : `Ball etwa ${Math.round(Math.abs(c.shift))} cm weiter ${c.shift>0 ? 'zum vorderen' : 'zum hinteren'} Fuß legen, oder dich so weit ${c.shift>0 ? 'zurück' : 'nach vorne'} stellen`}. Der grüne Bereich ist richtig für ${club}. Standbreite ${c.wid.toFixed(1).replace('.',',')} × Schulterbreite (gut: ${id.wid[0].toString().replace('.',',')} bis ${id.wid[1].toString().replace('.',',')}).</p></div>`; }
+    h += `<p class="mute">Für Bahn und Ballrichtung von hinten filmen.</p>`;
+  } else {
+    const fl = flight(c.path,Rh), p = c.path ?? 0, m = Rh ? 1 : -1, an = clamp(p*2,-35,35)*m*rad, ex = clamp(-p*m*6,-85,85), sx = clamp(p*m*1.2,-20,20);
+    if (fl) h += `<div class="cln"><svg viewBox="0 0 300 160" role="img" aria-label="Schwungbahn und Ballflug von oben"><path d="M150 152V8" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 4" opacity=".55"/><text x="156" y="16" font-size="10" fill="currentColor">Ziellinie</text>
+      <defs><marker id="ar2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#4fd1ff"/></marker></defs>
+      <path d="M${150-Math.sin(an)*46} ${112+Math.cos(an)*46}L${150+Math.sin(an)*30} ${112-Math.cos(an)*30}" stroke="#4fd1ff" stroke-width="4" marker-end="url(#ar2)"/>
+      <path d="M150 112Q${150+sx} 62 ${150+sx*1.6+ex} 14" fill="none" stroke="#ffd23f" stroke-width="3"/><circle cx="150" cy="112" r="5" fill="#fff" stroke="#333"/>
+      <text x="8" y="150" font-size="10" fill="#4fd1ff">Schwungbahn</text><text x="8" y="136" font-size="10" fill="#ffd23f">Ballflug, wenn die Fläche gerade steht</text></svg>
+      <p><b>${fl.t}.</b> ${fl.n}. Bahn ${c.path<-2 ? `etwa ${Math.round(-c.path)}° von außen nach innen` : c.path>1.5 ? `etwa ${Math.round(c.path)}° von innen nach außen` : 'fast gerade'}. Die Schlagfläche sieht die Kamera nicht. Steht sie offen, fliegt der Ball weiter ${Rh?'rechts':'links'}, geschlossen weiter ${Rh?'links':'rechts'}.</p></div>`;
+    else h += `<p>Die Bahn ließ sich nicht sicher auswerten. Steh ganz im Bild und schwing ganz durch.</p>`;
+    h += `<p class="mute">Für Aufkommpunkt und Ballposition von vorne filmen.</p>`; }
+  return h; };
 /* Wie flog der Ball? Wird beim Schwung gespeichert und in Mein Spiel ausgewertet */
 const outHtml = res => `<div class="swout"><span>Wie flog der Ball?</span><div class="chips">${OUT.map(([k,t]) => `<button data-out="${k}" aria-pressed="${res.entry?.o===k}">${t}</button>`).join('')}</div></div>`;
 /* Übersicht der Serie */
@@ -337,7 +443,7 @@ swEl.addEventListener('click', e => { const S = window.CAD.S, b = e.target.close
   if (b.dataset.view!=null) return swShow(SW.session[+b.dataset.view]);
   const q = b.dataset.q; if (q==='view') swShow(SW.session[SW.session.length-1]); else if (q==='sum') swSum(); else if (q==='next') swArm('Bereit für den nächsten Schwung'); }, true);
 /* Zeichnen über dem Video: Skelett grün oder rot, Hilfslinien, Weg der Hände, Winkel */
-const paintAt = (g,W,H,res,i,o = {}) => { const fr = res.fr, f = fr[i], A = fr[res.P.addr], sx = 1/res.ar, un = q => ({p:q.p.map(p => [p[0]*sx,p[1],p[2]])}), fa = un(A), ff = un(f), P = res.P, ch = res.checks;
+const paintAt = (g,W,H,res,i,o = {}) => { if (res.clean?.C && res.view==='face' && !o.thumb) cleanPaint(g,W,H,res,i); const fr = res.fr, f = fr[i], A = fr[res.P.addr], sx = 1/res.ar, un = q => ({p:q.p.map(p => [p[0]*sx,p[1],p[2]])}), fa = un(A), ff = un(f), P = res.P, ch = res.checks;
   const badB = new Set(), badHead = ch.some(c => !c.ok && c.head), badSpine = ch.some(c => !c.ok && c.spine), hand = window.CAD.S.hand!=='L';
   for (const c of ch) if (!c.ok) { const B = c.bones==='lead' ? (hand?ARM_L:ARM_R) : c.bones; for (const [a,b] of B||[]) badB.add(a+'-'+b); }
   const G = '#5ee07a', Rd = '#ff4b26', Yl = '#ffd23f', s = Math.max(1,W/700);
@@ -355,7 +461,7 @@ const paintAt = (g,W,H,res,i,o = {}) => { const fr = res.fr, f = fr[i], A = fr[r
   drawSk(g,ff,W,H,(a,b) => a==='head' ? (badHead?Rd:G) : badB.has(a+'-'+b) ? Rd : G,4,.95);
   /* Wirbelsäule mit Winkel */
   const h = hipM(ff), sh = shM(ff); g.strokeStyle = badSpine ? Rd : G; g.lineWidth = 5*s; g.beginPath(); g.moveTo(h[0]*W,h[1]*H); g.lineTo(sh[0]*W,sh[1]*H); g.stroke();
-  if (res.view==='dtl' && !o.thumb) { const ang = Math.round(res.tilt[i]), x = h[0]*W, y = h[1]*H, r = 34*s, a0 = -Math.PI/2, a1 = Math.atan2(sh[1]*H-y,sh[0]*W-x);
+  if (res.view!=='face' && !o.thumb) { const ang = Math.round(res.tilt[i]), x = h[0]*W, y = h[1]*H, r = 34*s, a0 = -Math.PI/2, a1 = Math.atan2(sh[1]*H-y,sh[0]*W-x);
     g.fillStyle = badSpine ? 'rgba(255,75,38,.35)' : 'rgba(94,224,122,.35)'; g.beginPath(); g.moveTo(x,y); g.arc(x,y,r,Math.min(a0,a1),Math.max(a0,a1)); g.closePath(); g.fill();
     g.strokeStyle = '#fff'; g.lineWidth = 2*s; g.beginPath(); g.moveTo(x,y); g.lineTo(x,y-r*1.6); g.stroke();
     const tx = x+(sh[0]*W-x)*.55, ty = y+(sh[1]*H-y)*.55-18*s, t = `${ang}°`; g.font = `700 ${20*s}px BC, sans-serif`; const tw = g.measureText(t).width+18*s;
@@ -373,7 +479,8 @@ const thumbs = async res => { const v = $('swV'); for (const [k] of PH) { const 
   if (SW.st==='res') SW.go?.(res.P.top); };
 
 const bind = res => { const v = $('swV');
-  swEl.onclick = e => { const b = e.target.closest('[data-ph],[data-sw],#swPlay,#swSlow'); if (!b) return;
+  swEl.onclick = e => { const b = e.target.closest('[data-ph],[data-sw],[data-rv],#swPlay,#swSlow'); if (!b) return;
+    if (b.dataset.rv) { if (b.dataset.rv!==res.view) reView(res,b.dataset.rv); return; }
     if (b.dataset.ph) { SW.go(res.P[b.dataset.ph]); swEl.scrollTo({top:0,behavior:'smooth'}); }
     else if (b.id==='swPlay') { if (v.paused && v.src) { if (v.currentTime>=v.duration-.05) v.currentTime = 0; v.playbackRate = SW.slow ? .5 : 1; v.play(); b.textContent = '❚❚'; tick(); } else { v.pause(); b.textContent = '▶'; } }
     else if (b.id==='swSlow') { SW.slow = !SW.slow; b.setAttribute('aria-pressed',SW.slow); v.playbackRate = SW.slow ? .5 : 1; }
@@ -398,5 +505,5 @@ const simGo = () => { if (SW.sim && SW.st==='pause') { window.SND?.play('ready')
 const simPause = () => { SW.st = 'pause'; SW.upT = 0; SW.th = 0; ghost(0); count(0); quick(0); swStat(SW.sim?.putt ? 'Daumen hoch zum Putten' : 'Daumen hoch zum Abschlagen'); cancelAnimationFrame(SW.raf); swLoop(); };
 const simNext = o => { Object.assign(SW.sim ||= {},o); const b = $('swSimB'); b.innerHTML = o.banner||''; b.hidden = !o.banner; swEl.classList.add('on','pip'); document.body.classList.add('swOn'); simPause(); };
 const simStop = () => { SW.sim = null; if (SW.st!=='off') swClose(); };
-window.SWING = {simLive, simNext, simStop, simGo, shotOf, swLive, swFile, swSlow:f => swFile(f,true), issuesHtml, analyze, CHK, pict, _show:r => { swOpen(); swShow(r); }, _quick:r => { swOpen(); SW.session ||= []; swKeep(r); SW.session.push(r); quick(r); }, _sum:() => swSum(), _off:async (url) => { await swLoad(); return offline(url,[]); }, _gr:async () => { await grGet(); return !!GR; }};
+window.SWING = {simLive, simNext, simStop, simGo, shotOf, swLive, swFile, swSlow:f => swFile(f,true), issuesHtml, analyze, CHK, pict, _show:r => { swOpen(); swShow(r); }, get _last() { return SW.res; }, _quick:r => { swOpen(); SW.session ||= []; swKeep(r); SW.session.push(r); quick(r); }, _sum:() => swSum(), _off:async (url) => { await swLoad(); return offline(url,[]); }, _gr:async () => { await grGet(); return !!GR; }};
 }
