@@ -354,9 +354,16 @@ dialog{position:fixed}dialog::backdrop{background:rgba(6,21,15,.55);-webkit-back
 .simloops button[aria-pressed=true],.simtg[aria-pressed=true]{background:var(--flag);color:#210700}.simtest span{width:100%;font-size:13px;color:#9fb5a9}.simsrc{font-size:11px;color:#8fa79a;margin-top:10px}.simcard{max-height:86vh;overflow:auto}.simin small{display:block;margin-top:8px;color:#9fb5a9}
 #sw.pip{inset:auto 10px auto auto!important;top:calc(env(safe-area-inset-top) + 70px)!important;width:28vw!important;height:42vw!important;max-width:200px;max-height:300px;border-radius:18px;overflow:hidden;z-index:70!important;box-shadow:0 10px 30px rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.7)}
 #sw.pip>:not(#swStage){display:none!important}#sw.pip #swStage{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}body.simOn.swOn{overflow:hidden}
+#simCall{position:absolute;left:0;right:0;top:30%;display:flex;justify-content:center;pointer-events:none;z-index:6;display:none}
+#simCall b{font:700 clamp(46px,14vw,86px)/1 BC;letter-spacing:.01em;color:#ffdd45;-webkit-text-stroke:2.5px #3b1d00;text-shadow:0 5px 0 #3b1d00,0 9px 0 rgba(59,29,0,.35),0 14px 26px rgba(0,0,0,.35);transform:rotate(-4deg);text-transform:uppercase}
+#simCall.on{display:flex}#simCall.on b{animation:callIn .5s cubic-bezier(.2,1.6,.4,1) both,callOut .35s ease-in 1.15s forwards}#simCall.on.big b{animation:callIn .55s cubic-bezier(.2,1.6,.4,1) both,callOut .4s ease-in 2.2s forwards}
+#simCall i{position:absolute;left:50%;top:50%;width:14px;height:14px;background:#fff7b0;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);animation:spark 1.2s ease-out forwards}
+#simCall i:nth-child(2){--dx:-150px;--dy:-70px}#simCall i:nth-child(3){--dx:150px;--dy:-80px}#simCall i:nth-child(4){--dx:-120px;--dy:60px}#simCall i:nth-child(5){--dx:130px;--dy:70px}#simCall i:nth-child(6){--dx:0;--dy:-120px}#simCall i:nth-child(7){--dx:-40px;--dy:110px}
+@keyframes callIn{0%{transform:rotate(-4deg) scale(.2);opacity:0}100%{transform:rotate(-4deg) scale(1);opacity:1}}@keyframes callOut{to{transform:rotate(-4deg) scale(1.15) translateY(-20px);opacity:0}}@keyframes spark{0%{transform:translate(-50%,-50%) scale(.3);opacity:1}100%{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1.4) rotate(90deg);opacity:0}}
+.simmet .fan{width:100%;height:auto;display:block;margin:-6px 0 6px}
 .simgo{width:100%;text-align:left;color:inherit}
 </style>
-<div id="sim" aria-label="Platz-Simulator"><div id="simStage"></div><div id="simTop"></div><div id="simHud" aria-live="polite"></div><div id="simCnt" aria-hidden="true"></div><div id="simMsg"></div><div id="simPan" class="hide"></div></div>
+<div id="sim" aria-label="Platz-Simulator"><div id="simStage"></div><div id="simTop"></div><div id="simHud" aria-live="polite"></div><div id="simCall" aria-live="polite"></div><div id="simCnt" aria-hidden="true"></div><div id="simMsg"></div><div id="simPan" class="hide"></div></div>
 <dialog id="dlg"></dialog><div id="toast" role="status"></div>
 <script src="lib/maplibre-gl.js"></script>
 <script src="platz.js"></script>
