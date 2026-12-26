@@ -262,9 +262,13 @@ const swLoop = () => { const v = $('swV'); let lastT = -1; const loop = () => { 
     if (pv) for (const k of [J.lw,J.rw,J.le,J.re]) if (f.p[k][2]<.35 && pv.p[k][2]>=.35) f.p[k] = [...pv.p[k].slice(0,2),.35];
     /* Pause in der Serie: Arm über den Kopf heben und kurz halten heißt „weiter“ */
     if (SW.st==='pause') { drawSk(g,f,W,H,() => '#fff',3,.5); const up = Math.min(f.p[J.lw][1],f.p[J.rw][1]) < f.p[J.nose][1]-.15*T;
-      if (up) { SW.upT ||= now; if (now-SW.upT>700) { SW.upT = 0; return swArm('Bereit für den nächsten Schwung'); } } else SW.upT = 0;
+      if (up && !SW.sim) { SW.upT ||= now; if (now-SW.upT>700) { SW.upT = 0; return swArm('Bereit für den nächsten Schwung'); } } else SW.upT = 0;
+      /* Arme zum X gekreuzt: Handgelenke vertauscht, Ellbogen nicht, beide Hände über der Hüfte */
+      if (SW.sim) { const P = f.p, sx = Math.sign(P[J.ls][0]-P[J.rs][0]), cross = (P[J.lw][0]-P[J.rw][0])*sx<-.02 && (P[J.le][0]-P[J.re][0])*sx>.04 && P[J.lw][1]<hipM(f)[1]-.1*T && P[J.rw][1]<hipM(f)[1]-.1*T && P[J.lw][2]>.4 && P[J.rw][2]>.4;
+        if (cross) { SW.xT ||= now; if (now-SW.xT>650 && now-(SW.xDone||0)>2500) { SW.xDone = now; SW.xT = 0; window.SND?.play('miss'); SW.sim.onUndo?.(); } } else SW.xT = 0; }
       if (now-(SW.gT||0)>200) { SW.gT = now; gestOf(v,f).then(x => { if (SW.st!=='pause') return; const k = x?.k;
         SW.th = k==='Thumb_Up' ? (SW.th||0)+1 : 0; if (SW.th>=2) { SW.th = 0; window.SND?.play('ready'); return swArm(SW.sim ? (SW.sim.putt ? 'Stell dich zum Putten hin' : 'Stell dich an den Ball') : 'Bereit für den nächsten Schwung'); }
+        if (k==='Open_Palm' && x.high && SW.sim && now-(SW.palm||0)>2500) { SW.palmN = (SW.palmN||0)+1; if (SW.palmN>=2) { SW.palm = now; SW.palmN = 0; SW.sim.onPalm?.(); } } else if (k!=='Open_Palm') SW.palmN = 0;
         if (k==='Closed_Fist' && x.low) SW.fist = now; else if (k==='Open_Palm' && x.low && now-(SW.fist||0)<2500 && now-(SW.drop||0)>2000) { SW.drop = now; SW.fist = 0; window.SND?.play('plop'); SW.sim?.onDrop?.(); swStat(SW.sim ? 'Ball liegt. Daumen hoch zum Schlagen' : 'Ball liegt'); } }); } return; }
     drawSk(g,f,W,H,() => SW.st==='rec' ? '#ff4b26' : '#fff',3.5,.85); SW.buf.push(f); SW.buf = SW.buf.filter(x => now-x.t<(SW.st==='rec'?27000:2500)); if (SW.st==='wait' && !SW.sim && window.CAD.S.swMode==='clean') liveGuide(g,f,W,H);
     const calm = ms => { const b = SW.buf.filter(x => now-x.t<ms); return b.length>6 && b.every(x => dst(hands(x),hands(f))<.07*T); };
@@ -277,7 +281,7 @@ const swLoop = () => { const v = $('swV'); let lastT = -1; const loop = () => { 
       if (!SW.swung && hy<sy) { SW.swung = 1; SW.upAt = now; } else if (SW.swung===1 && hy>hipM(f)[1]-.3*T) SW.swung = 2; else if (SW.swung===2 && hy<sy) SW.swung = 3;
       const cleanM = !SW.sim && window.CAD.S.swMode==='clean', lim = cleanM ? 25000 : 15000;
       if (SW.sim) SW.mx = Math.max(SW.mx,dst(hy0(f),SW.hA)/T);
-      if (SW.sim && !SW.swung && SW.mx>.16 && calm(700) && now-SW.go>900) { SW.st = 'done'; count(0); swStat('Werte aus …'); setTimeout(swFinish,50); }
+      if (SW.sim && !SW.swung && SW.mx>(SW.sim.putt ? .07 : .16) && calm(700) && now-SW.go>900) { SW.st = 'done'; count(0); swStat('Werte aus …'); setTimeout(swFinish,50); }
       else if (SW.swung && (!cleanM || SW.swung===3) && calm(900) && now-SW.upAt>900 && now-SW.go>1200) { SW.st = 'done'; count(0); swStat('Werte aus …'); setTimeout(swFinish,200); }
       else if (now-SW.go>lim) SW.swung ? (SW.st = 'done', swStat('Werte aus …'), setTimeout(swFinish,200)) : swReset('Kein Schwung erkannt. Nochmal an den Ball'); } };
   loop(); };
@@ -299,7 +303,7 @@ const setup = (v,f) => { const now = performance.now(); if (now-(SW.lumT||0)>100
 const swReset = msg => { try { SW.rec?.state==='recording' && SW.rec.stop(); } catch {} SW.rec = null; if (SW.sim) { count(0); swStat(msg); clearTimeout(SW.rsT); SW.rsT = setTimeout(() => SW.sim && simPause(),1600); return; } swArm(msg); };
 const swRecStart = () => { SW.t0 = performance.now(); try { const mt = ['video/mp4','video/webm;codecs=vp9','video/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t)); SW.chunks = []; SW.rec = new MediaRecorder(SW.stream, mt ? {mimeType:mt} : undefined); SW.rec.ondataavailable = e => e.data.size && SW.chunks.push(e.data); SW.rec.start(); } catch { SW.rec = null; } };
 const swFinish = async () => { const v = $('swV'), ar = (v.videoWidth||16)/(v.videoHeight||9);
-  if (SW.sim) { const fr = SW.buf.filter(f => f.t>=SW.go-1500), res = analyze(fr,ar,{view:aOpt().view}), m = shotOf(fr,ar,res); if (!res.err && m?.kind==='full') swKeep(res);
+  if (SW.sim) { const fr = SW.buf.filter(f => f.t>=SW.go-1500), res = analyze(fr,ar,{view:aOpt().view}), m = shotOf(fr,ar,res,SW.sim.putt ? .05 : .12); if (!res.err && m?.kind==='full') swKeep(res);
     if (!m) { window.SND?.play('miss'); swStat('Nicht erkannt'); return setTimeout(simPause,1200); } SW.st = 'simwait'; cancelAnimationFrame(SW.raf); count(0); swStat('Ball fliegt …'); SW.sim.cb(m,res); return; }
   if (!SW.t0) SW.t0 = SW.go; const fr = SW.buf.filter(f => f.t>=SW.t0-200).map(f => ({...f, vt:Math.max(0,(f.t-SW.t0)/1000)}));
   if (SW.rec && SW.rec.state==='recording') await new Promise(ok => { SW.rec.onstop = ok; SW.rec.stop(); setTimeout(ok,1200); });
@@ -309,11 +313,11 @@ const swFinish = async () => { const v = $('swV'), ar = (v.videoWidth||16)/(v.vi
   if (res.err) { quick(null,res.err); return; }
   swKeep(res); SW.session.push(res); quick(res); };
 /* Werte für den Simulator: Art des Schlags, Handtempo (Rumpflängen pro Sekunde), Ausholweite, Qualität */
-const shotOf = (raw,ar,res) => { const fr = smooth(norm(raw,ar)); if (fr.length<6) return null; const T = median(fr.map(torso)), H = fr.map(hands);
+const shotOf = (raw,ar,res,minB = .12) => { const fr = smooth(norm(raw,ar)); if (fr.length<6) return null; const T = median(fr.map(torso)), H = fr.map(hands);
   const A = [median(H.slice(0,5).map(h => h[0])),median(H.slice(0,5).map(h => h[1]))]; let top = 0, bi = 0; H.forEach((h,i) => { if (h[1]<H[top][1]) top = i; if (dst(h,A)>dst(H[bi],A)) bi = i; });
   const sp = []; for (let i = Math.max(1,Math.min(top,bi)); i<fr.length; i++) { const dt = (fr[i].t-fr[i-1].t)/1000; if (dt>.004) sp.push(dst(H[i],H[i-1])/T/dt); }
   const speed = sp.length ? [...sp].sort((a,b) => b-a).slice(0,3).reduce((a,b,_,x) => a+b/x.length,0) : 0, amp = (A[1]-H[top][1])/T, back = dst(H[bi],A)/T;
-  if (back<.12) return null; const kind = H[top][1]<shM(fr[top])[1] ? 'full' : amp>.55 || back>1 ? 'half' : 'putt';
+  if (back<minB) return null; const kind = H[top][1]<shM(fr[top])[1] ? 'full' : amp>.55 || back>1 ? 'half' : 'putt';
   return {kind, speed, amp, back, score:res && !res.err ? res.score : null, faults:res && !res.err ? res.checks.filter(c => !c.ok).map(c => c.k) : []}; };
 /* Zweiter Durchgang: Das aufgenommene Video wird Bild für Bild (40 pro Sekunde) durch die Erkennung geschickt.
    Live schafft das Handy oft nur 15 bis 25 Bilder pro Sekunde, und gerade der schnelle Abschwung fällt dann durchs Raster. */
@@ -338,7 +342,7 @@ let GR = null, grLoad = null; const grGet = () => grLoad ||= (async () => { cons
   for (const d of ['GPU','CPU']) { try { GR = await GestureRecognizer.createFromOptions(fs,{baseOptions:{modelAssetPath:MPB+'gesture_recognizer.task',delegate:d},runningMode:'IMAGE',numHands:1,minHandDetectionConfidence:.4}); return GR; } catch {} } })().catch(() => null);
 const gestOf = async (v,f) => { if (!GR) { grGet(); return null; } const vw = v.videoWidth, vh = v.videoHeight, T = torso(f)*vh, c = SW.gc ||= Object.assign(document.createElement('canvas'),{width:224,height:224}), g = c.getContext('2d',{willReadFrequently:true});
   for (const [w,e] of [[J.rw,J.re],[J.lw,J.le]]) { const W = f.p[w], E = f.p[e]; if (W[2]<.3) continue; const cx = (W[0]+(W[0]-E[0])*.35)*vw, cy = (W[1]+(W[1]-E[1])*.35)*vh, sz = Math.max(48,T*.75);
-    g.drawImage(v,cx-sz/2,cy-sz/2,sz,sz,0,0,224,224); try { const r = GR.recognize(c), top = r.gestures?.[0]?.[0]; if (top && top.score>.55 && top.categoryName!=='None') return {k:top.categoryName,w,low:W[1]>hipM(f)[1]}; } catch {} }
+    g.drawImage(v,cx-sz/2,cy-sz/2,sz,sz,0,0,224,224); try { const r = GR.recognize(c), top = r.gestures?.[0]?.[0]; if (top && top.score>.55 && top.categoryName!=='None') return {k:top.categoryName,w,low:W[1]>hipM(f)[1],high:W[1]<shM(f)[1]}; } catch {} }
   return null; };
 /* Fokus: nur auf einen Punkt achten */
 const focusBtn = () => { const S = window.CAD.S, c = CHK[S.swFocus]; $('swFoc').textContent = c ? `Fokus: ${c.t}` : 'Fokus: alles'; };

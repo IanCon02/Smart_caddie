@@ -57,5 +57,14 @@ let voice = null; const pickVoice = () => { const v = speechSynthesis.getVoices(
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 const say = (txt,force) => { if (!(force || talk()) || !('speechSynthesis' in window)) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = 'de-DE'; if (voice) u.voice = voice; u.rate = 1.02; speechSynthesis.speak(u); } catch {} };
 
-window.SND = {play, ambience, say, unlock, ctx:() => ctx()};
+/* Eigene Ansagen: Stimme „Thorsten“ (frei, CC0), vorab erzeugt und als eine Datei geladen. Teile werden hintereinander abgespielt. */
+let VO = null, voLoad = null, voT = 0, voSrc = [];
+const voGet = () => voLoad ||= (async () => { if (!ctx()) return null; const [j,b] = await Promise.all([fetch('snd/stimme.json').then(r => r.json()),fetch('snd/stimme.mp3').then(r => r.arrayBuffer())]);
+  const buf = await new Promise((ok,no) => A.decodeAudioData(b,ok,no)); VO = {j,buf}; return VO; })().catch(() => (voLoad = null, null));
+const numK = n => { n = Math.round(n); if (n<100) return ['n'+n]; const h = Math.min(5,Math.floor(n/100)), r = n%100; return r ? ['h'+h,'n'+r] : ['h'+h]; };
+const parts = a => a.flatMap(x => typeof x==='number' ? numK(x) : x?.d!=null ? (x.d<30 ? (() => { const v = Math.round(x.d*10)/10, i = Math.floor(v), f = Math.round((v-i)*10); return f ? [...numK(i),'komma','n'+f] : numK(i); })() : numK(x.d)) : [x]).filter(Boolean);
+const speak = async a => { if (!talk() || !on()) return; const V = VO || await voGet(); if (!V) return; for (const s of voSrc) try { s.stop(); } catch {} voSrc = [];
+  let t = Math.max(A.currentTime+.05,0); const g = A.createGain(); g.gain.value = 1.15; g.connect(M);
+  for (const k of parts(a)) { const seg = V.j[k]; if (!seg) continue; const src = A.createBufferSource(); src.buffer = V.buf; src.connect(g); src.start(t,seg[0],seg[1]); voSrc.push(src); t += seg[1]+(/^(n|h|komma)/.test(k) ? .02 : .09); } };
+window.SND = {play, ambience, say, speak, voGet, unlock, ctx:() => ctx()};
 }

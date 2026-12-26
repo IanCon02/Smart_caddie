@@ -4,7 +4,7 @@
    am Boden Aufprall, Rollen, Hangabtrieb; Bunker bremsen hart, Wasser kostet einen Strafschlag, Aus heißt zurück.
    Spielen mit der Kamera (Daumen hoch startet, Hand öffnen lässt den Ball fallen) oder per Tippen. */
 {
-const C = window.CAD, $ = C.$, clamp = C.clamp, snd = (...a) => window.SND?.play(...a), say = t => window.SND?.say(t);
+const C = window.CAD, $ = C.$, clamp = C.clamp, snd = (...a) => window.SND?.play(...a), say = a => window.SND?.speak(a);
 const SIM = {on:false, q:'hoch'};
 const PT = ['pt','Putter','p',3,'P'];
 let T3 = null, R = null, D = null;
@@ -291,7 +291,7 @@ const loop = () => { raf = requestAnimationFrame(loop); const now = performance.
   SIM.fr = (SIM.fr||0)+1; if (!SIM.ft) SIM.ft = now; if (now-SIM.ft>4000) { const fps = SIM.fr*1000/(now-SIM.ft); SIM.fr = 0; SIM.ft = now; SIM.fps = fps; if (fps<26 && SIM.q==='hoch' && !C.S.simQ && !SIM.qSet) { SIM.qSet = 1; setQuality('mittel'); C.S.simQ = null; C.toast('Schatten aus, damit es flüssig läuft'); } }
   const p = R.flBase, fa = R.fl.geometry.attributes.position, wv = wind(), ws = Math.hypot(...wv);
   for (let i=0;i<fa.count;i++) { const x = p[i*3]; fa.setZ(i,Math.sin(x*9-now/(200-Math.min(120,ws*12)))*x*(.08+ws*.012)); } fa.needsUpdate = true; R.flag.rotation.y = ws>.3 ? Math.atan2(wv[1],wv[0]) : .4;
-  R.sky.position.copy(R.cam.position); R.clouds.position.set(R.cam.position.x,R.cam.position.y*.3,R.cam.position.z); partsStep(dt);
+  if (R.slope) slopeStep(now/1000); R.sky.position.copy(R.cam.position); R.clouds.position.set(R.cam.position.x,R.cam.position.y*.3,R.cam.position.z); partsStep(dt);
   if (SIM.mode==='aim') camAim(E(4));
   else if (SIM.mode==='play') { const sh = SIM.shot, P = sh.res.path, tEnd = P.at(-1)[0], slow = sh.res.holed && sh.t>tEnd-1.1 ? .35 : 1; sh.t += dt*(SIM.fast||1)*slow; while (sh.i<P.length-1 && P[sh.i+1][0]<=sh.t) sh.i++;
     while (sh.e<sh.res.ev.length && sh.res.ev[sh.e].t<=sh.t) fx(sh.res.ev[sh.e++],sh);
@@ -309,17 +309,17 @@ const loop = () => { raf = requestAnimationFrame(loop); const now = performance.
   { const c = R.cam.position, gz = hAt(c.x,-c.z)+.9; if (c.y<gz) c.y = gz; } R.r.render(R.sc,R.cam); };
 /* Große Einblendung, springt auf und verschwindet wieder */
 const CALL = {fairway:'Fairway!',gruen:'Aufs Grün!',bunker:'Im Bunker!',rough:'Im Rough!',wald:'Im Wald!',wasser:'Wasser!',aus:'Aus!',baum:'Baum!',abschlag:'Abschlag'};
-const callout = (t,big = 0) => { const el = $('simCall'); if (!el) return; el.innerHTML = `<b>${t}</b>${big ? '<i></i><i></i><i></i><i></i><i></i><i></i>' : ''}`; el.className = big ? 'on big' : 'on'; clearTimeout(SIM.calT); SIM.calT = setTimeout(() => el.className = '',big ? 2600 : 1500); };
+const callout = (t,big = 0) => { const el = $('simCall'); if (!el) return; const vk = {'Knapp!':'knapp','Perfekt!':'perfekt','Ganz nah!':'nah','Baum!':'baum'}[t]; if (vk) say([vk]); el.innerHTML = `<b>${t}</b>${big ? '<i></i><i></i><i></i><i></i><i></i><i></i>' : ''}`; el.className = big ? 'on big' : 'on'; clearTimeout(SIM.calT); SIM.calT = setTimeout(() => el.className = '',big ? 2600 : 1500); };
 /* Ereignisse während des Flugs: Ton und Effekt */
 const fx = (e,sh) => { if (e.k==='baum') { snd('tree'); burst(e.x,e.y,e.z,'baum'); return; } if (e.k==='loch') { snd('cup'); return; } if (e.k==='roll') { if (e.s==='gruen' && sh.c[0]!=='pt') snd('roll'); return; }
   if (e.first && sh.c[0]!=='pt' && !sh.called) { sh.called = 1; if (CALL[e.k] && !(e.k==='gruen' && sh.res.holed)) callout(CALL[e.k]); }
   if (e.first || ['wasser','bunker'].includes(e.k)) { snd('land',e.k,e.v); burst(e.x,e.y,e.z,e.k,e.v); } else if (e.v>4) snd('land',e.k,e.v*.5); };
 
 /* Schlag ausführen. m: {power: Anteil der eigenen Weite, start: Startrichtung in Grad, side: Kurve, putt: m/s} */
-const strike = m => { const b = ball(), c = SIM.club, p = clubP(c), dir = aimDir()+(m.start||0)*Math.PI/180, pin = pinOf(st().k), wv = wind();
+const strike = m => { { const s0 = st(); SIM.prev = {k:s0.k,b:s0.b ? [...s0.b] : null,n:s0.n,h:s0.hist.length}; } const b = ball(), c = SIM.club, p = clubP(c), dir = aimDir()+(m.start||0)*Math.PI/180, pin = pinOf(st().k), wv = wind();
   let sh; if (c[0]==='pt') sh = {x0:b[0],y0:b[1],v:m.putt,la:0,cl:0,side:0,lo:3,dir,pin};
   else { const lie = surf(b), lf = lie==='rough' ? .88 : lie==='wald' ? .6 : lie==='bunker' ? (dist(b,pin)<60 ? .9 : .55) : 1, d = Math.max(4,cr(c)*m.power*lf); sh = {x0:b[0],y0:b[1],v:vFor(d,p),la:p.la,cl:p.cl,side:m.side||0,lo:p.lo,dir,pin,wind:wv}; }
-  const res = simulate(sh); SIM.mode = 'play'; SIM.fast = 1; R.putt.visible = false; R.chev.count = 0; SIM.shot = {res,t:0,i:0,e:0,dir,from:b,m,c}; R.aim.visible = R.aimL.visible = false; trailSet([]); R.look = R.look || R.ball.position.clone();
+  const res = simulate(sh); SIM.mode = 'play'; SIM.fast = 1; R.putt.visible = false; R.chev.count = 0; if (SIM.slopeOn) slope(false); SIM.shot = {res,t:0,i:0,e:0,dir,from:b,m,c}; R.aim.visible = R.aimL.visible = false; trailSet([]); R.look = R.look || R.ball.position.clone();
   snd('hit',c[0],m.q??1); if (c[0]!=='pt' && res.carry>60) setTimeout(() => snd('whoosh',Math.min(2,res.carry/120)),120);
   const lie = surf(b); if (c[0]!=='pt' && lie!=='gruen') burst(b[0],b[1],hAt(...b),lie==='bunker'?'bunker':'abschlag',8);
   $('simPan').classList.add('hide'); $('simMsg').innerHTML = ''; hud(''); };
@@ -336,7 +336,7 @@ const done = () => { const sh = SIM.shot, r = sh.res, s = st(); SIM.mode = 'over
   if (r.holed) return holeOut();
   if (pen) snd('miss'); if (sh.c[0]==='pt' && rem<.35) callout('Knapp!'); const lie = LIE[surf(end)] || '';
   $('simMsg').innerHTML = `<div class="simres"><b>${sh.c[0]==='pt' ? fmt(d) : `${Math.round(d)} m`}</b><span>${msg || `${lie}${sh.c[0]==='pt'?'':`, davon ${Math.round(r.carry)} m in der Luft`}`}</span><em>Noch ${fmt(rem)} zur Fahne</em></div>`;
-  say(msg ? msg : `${sh.c[0]==='pt' ? '' : Math.round(d)+' Meter, '}${lie}. Noch ${rem<30 ? String(Math.round(rem*10)/10).replace('.',',') : Math.round(rem)} Meter.`);
+  say(msg ? [r.lie==='wasser' ? 'wasser' : 'aus'] : [...(sh.c[0]==='pt' ? [] : [Math.round(d),'meter_m']),'l_'+surf(end),'noch',{d:rem},'meter']);
   setTimeout(() => { if (SIM.mode!=='over') return; place(); SIM.mode = 'aim'; setClub(pickClub()); R.look = null; camAim(1); $('simMsg').innerHTML = ''; if (SIM.cam) next(); }, msg ? 4600 : 3600); };
 /* Spiel: Nächster zur Fahne. Immer vom Abschlag eines Par 3, es zählt der Abstand zur Fahne. */
 const ctpDone = (sh,r) => { const c = SIM.ctp, s = st(), pin = pinOf(s.k), wet = ['wasser','aus'].includes(r.lie), d = r.holed ? 0 : dist([r.end.x,r.end.y],pin), ok = !wet && ['gruen','loch'].includes(r.lie);
@@ -348,7 +348,7 @@ const ctpDone = (sh,r) => { const c = SIM.ctp, s = st(), pin = pinOf(s.k), wet =
   $('simMsg').innerHTML = `<div class="simin">${r.holed ? `<div class="conf">${Array.from({length:70},(_,i) => `<i style="--x:${Math.random()*100}%;--d:${(Math.random()*.6).toFixed(2)}s;--c:${['#ffe66b','#ff4b26','#9ff0b0','#fff'][i%4]}"></i>`).join('')}</div>` : ''}
     <span>Nächster zur Fahne · ${s.k} · Versuch ${c.n}</span><b>${r.holed ? 'Hole in One' : wet ? LIE[r.lie] : fmt(d)}</b><em>${r.holed ? 'Unglaublich!' : wet ? 'Zählt nicht' : ok ? 'auf dem Grün' : `im ${LIE[r.lie]}`}</em>
     <p>Bester heute: ${best}${all!=null ? ` · Rekord auf ${s.k}: ${fmt(all)}` : ''}</p><div class="row"><button class="btn red" data-sim="ctpgo">Nochmal</button><button class="btn simtap" data-sim="ctpnext">Anderes Par 3</button></div><button class="btn simtap" data-sim="ctpend" style="width:100%;margin-top:8px">Spiel beenden</button></div>`;
-  say(r.holed ? 'Hole in One!' : wet ? LIE[r.lie] : `${String(Math.round(d*10)/10).replace('.',',')} Meter zur Fahne.`);
+  say(r.holed ? ['r_hio'] : wet ? [r.lie==='wasser'?'wasser':'aus'] : [{d},'meter_m','zurfahne']);
   if (SIM.cam) { clearTimeout(SIM.autoT); SIM.autoT = setTimeout(() => SIM.on && SIM.ctp && ctpAgain(),5000); } };
 const ctpAgain = () => { clearTimeout(SIM.autoT); const s = st(); s.b = null; s.n = 0; $('simMsg').innerHTML = ''; place(); SIM.mode = 'aim'; setClub(pickClub()); R.look = null; camAim(1); if (SIM.cam) next(); };
 const ctpStart = () => { const s = st(), ps = [...'ABC'].flatMap(l => [1,2,3,4,5,6,7,8,9].map(i => l+i)).filter(h => par(h)===3); SIM.ctp = {prev:{k:s.k,b:s.b,n:s.n,loop:s.loop},holes:ps,i:Math.max(0,ps.findIndex(h => h[0]===s.loop)),n:0,best:null};
@@ -358,13 +358,13 @@ const NAMES = {'-3':'Albatros','-2':'Eagle','-1':'Birdie','0':'Par','1':'Bogey',
 const holeOut = () => { const s = st(), k = s.k, n = s.n, d = n-par(k), nm = n===1 ? 'Hole in One' : NAMES[d] || `${n} Schläge`; s.card[k] = n;
   { const p = pinOf(k), dd = SIM.shot.dir, q = [p[0]-Math.cos(dd)*3.5+Math.cos(dd+1.57)*1.2,p[1]-Math.sin(dd)*3.5+Math.sin(dd+1.57)*1.2]; SIM.ov = {p:V(q[0],q[1],hAt(...q)+1.6),l:V(p[0],p[1],hAt(...p)+.2),fast:1}; } C.save();
   const H = HOLES(), ix = H.indexOf(k), last = ix===H.length-1, tot = H.reduce((a,h) => a+(s.card[h]||0),0), tp = H.filter(h => s.card[h]).reduce((a,h) => a+par(h),0);
-  setTimeout(() => snd('cheer',d<=-1 ? 1.4 : d===0 ? .8 : .45),350); say(`${nm}!`); callout(`${nm}!`,d<=0 || n===1 ? 1 : 0);
+  setTimeout(() => snd('cheer',d<=-1 ? 1.4 : d===0 ? .8 : .45),350); say([n===1 ? 'r_hio' : {'-3':'r_alb','-2':'r_eagle','-1':'r_birdie','0':'r_par','1':'r_bogey','2':'r_dbogey'}[d] || 'r_more']); callout(`${nm}!`,d<=0 || n===1 ? 1 : 0);
   $('simMsg').innerHTML = `<div class="simin"><div class="conf">${Array.from({length:d<=-1?70:40},(_,i) => `<i style="--x:${Math.random()*100}%;--d:${(Math.random()*.6).toFixed(2)}s;--c:${['#ffe66b','#ff4b26','#9ff0b0','#fff'][i%4]}"></i>`).join('')}</div><span>Eingelocht</span><b>${nm}</b><em>${n} ${n===1?'Schlag':'Schläge'} auf ${k}, Par ${par(k)}</em>
     <p>Bisher ${tot} Schläge${tp ? `, ${tot-tp>0?'+':''}${tot-tp} zum Par` : ''}</p><button class="btn red" data-sim="${last?'end':'nxt'}">${last ? 'Runde beenden' : `Weiter zu ${H[ix+1]}`}</button>${SIM.cam && !last ? '<small>Geht gleich von selbst weiter</small>' : ''}</div>`;
   if (SIM.cam && !last) { clearTimeout(SIM.autoT); SIM.autoT = setTimeout(() => { if (SIM.on && $('simMsg').querySelector('.simin')) nextHole(); },7000); } };
 const nextHole = () => { const s = st(), H = HOLES(), ix = H.indexOf(s.k); clearTimeout(SIM.autoT); s.k = H[(ix+1)%9]; s.b = null; s.n = 0; if (ix===8) s.card = {}; C.save(); startHole(); };
-const startHole = () => { feats(); place(); SIM.mode = 'aim'; setClub(pickClub()); R.look = null; camAim(1); $('simMsg').innerHTML = ''; panel(); const k = st().k;
-  if (!st().n) say(`Loch ${k}, Par ${par(k)}, ${Math.round(dist(teeOf(k),pinOf(k)))} Meter.`); if (SIM.cam) next(); };
+const startHole = () => { feats(); if (SIM.slopeOn) slope(false); SIM.prev = null; place(); SIM.mode = 'aim'; setClub(pickClub()); R.look = null; camAim(1); $('simMsg').innerHTML = ''; panel(); const k = st().k;
+  if (!st().n && !SIM.cam) say(['loch',k[0],+k[1],'par',par(k),Math.round(dist(teeOf(k),pinOf(k))),'meter']); if (SIM.cam) next(); };
 
 /* ---------- Bedienung ---------- */
 const windTxt = d => { const w = wind(); if (!SIM.wind || C.S.simWind===false || Math.hypot(...w)<.5) return ''; const a = Math.atan2(w[1],w[0])-d;
@@ -376,7 +376,8 @@ const panel = () => { if (!SIM.club) return; const s = st(), k = s.k, b = ball()
     hint = `${Math.abs(dz)<.05 ? 'fast eben' : dz>0 ? `${Math.round(dz*100)} cm bergauf` : `${Math.round(-dz*100)} cm bergab`}${Math.abs(side)>.006 ? `, läuft nach ${side>0?'rechts':'links'}` : ''}`; }
   $('simPan').innerHTML = `<div class="simd"><b>${fmt(rem)}</b><span>zur Fahne · ${LIE[lie]}${hint?` · ${hint}`:''}</span></div>
     <div class="simclubs">${clubs.map(x => `<button data-simc="${x[0]}" aria-pressed="${x[0]===c[0]}">${x[4]}${x[0]==='pt'?'':`<small>${cr(x)}</small>`}</button>`).join('')}</div>
-    <p class="simtip">${SIM.cam ? 'Daumen hoch zum Schlagen · Faust, dann Hand öffnen lässt den Ball fallen' : 'Zum Zielen links oder rechts wischen'}</p>
+    <div class="simx">${rem<60 ? `<button data-sim="slope" aria-pressed="${!!SIM.slopeOn}">Gefälle</button>` : ''}${SIM.prev && SIM.prev.k===k ? '<button data-sim="undo">Letzten Schlag zurück</button>' : ''}</div>
+    <p class="simtip">${SIM.cam ? 'Daumen hoch: schlagen · Arme zum X: Schlag zurück · flache Hand hoch: Gefälle' : 'Zum Zielen links oder rechts wischen'}</p>
     <div class="row">${SIM.cam ? `<button class="btn red" data-sim="go">Jetzt schlagen</button><button class="btn simtap" data-sim="camoff">Kamera aus</button>` : `<button class="btn red" data-sim="cam">Mit Kamera spielen</button><button class="btn simtap" data-sim="tap">Ohne Kamera</button>`}</div>`;
   $('simPan').classList.toggle('hide',SIM.mode!=='aim'); $('simPan').classList.toggle('far',!!SIM.cam); const sel = $('simPan').querySelector('[aria-pressed="true"]'); sel?.scrollIntoView({inline:'center',block:'nearest'}); };
 /* Große Anzeige für den Abstand: Status der Kamera und Countdown */
@@ -385,7 +386,8 @@ const cnt = n => { const c = $('simCnt'); if (!c) return; c.textContent = n||'';
 
 /* Schwungwerte in einen Schlag übersetzen */
 const fromSwing = m => { const S = C.S, c = SIM.club, Rh = S.hand!=='L';
-  if (c[0]==='pt') { const v = clamp(m.speed*1.1,.4,9), sd = 1.6-clamp((m.score??6)/10,0,1); return {putt:v,start:(Math.random()-.5)*2*sd,src:'kamera'}; }
+  /* Putt: Rückschwung der Hände (in Rumpflängen) bestimmt die Rolllänge auf dem Grün. 10 cm Ausholen ≈ 1,5 m, 20 cm ≈ 4 m, 30 cm ≈ 7 m, 45 cm ≈ 12 m */
+  if (c[0]==='pt') { const k = S.simPutt||1, d = clamp(14*Math.pow(Math.max(.04,m.back),1.38)*k,.3,35), v = Math.sqrt(2*GROUND.gruen.mu*G*d), sd = 1.6-clamp((m.score??6)/10,0,1); return {putt:v,start:(Math.random()-.5)*2*sd,src:'kamera',pd:d}; }
   S.simSp ||= []; if (m.kind==='full') { S.simSp.push(m.speed); S.simSp = S.simSp.slice(-15); }
   const ref = S.simSp.length ? [...S.simSp].sort((a,b) => a-b)[S.simSp.length>>1] : m.speed, sc = m.score ?? (m.kind==='full' ? 6 : 7), q = clamp(sc/10,0,1);
   let power = clamp(m.speed/ref,.12,1.12)*(.9+.1*q); if (m.kind==='half') power = Math.min(power,.8); if (m.kind==='putt') power = Math.min(power,.35);
@@ -394,8 +396,27 @@ const fromSwing = m => { const S = C.S, c = SIM.club, Rh = S.hand!=='L';
   return {power,side:-side,start:-start*.5,src:'kamera',kind:m.kind,score:sc,q}; };
 const next = () => { if (SIM.mode!=='aim') return; const c = SIM.club, isP = c[0]==='pt', rem = dist(ball(),pinOf(st().k));
   SIM.cam = true; panel(); const banner = `<b>${isP ? 'Putter' : c[1]}</b><span>${fmt(rem)} zur Fahne${isP?'':` · volle Weite ${cr(c)} m`}</span>`;
-  say(`${isP ? 'Putter' : c[1]}. ${rem<30 ? String(Math.round(rem*10)/10).replace('.',',') : Math.round(rem)} Meter. Daumen hoch zum ${isP?'Putten':'Schlagen'}.`);
-  SWING.simLive({putt:isP,banner,hud,cnt,onDrop:drop,cb:m => { const sh = fromSwing(m); SIM.lastM = m; strike(sh); }, onClose:() => { SIM.cam = false; hud(''); cnt(0); if (SIM.mode==='aim') panel(); }}); };
+  say([...(!st().n ? ['loch',st().k[0],+st().k[1],'par',par(st().k)] : []),'c_'+c[0],{d:rem},'meter',isP ? 'daumen_p' : 'daumen_s']);
+  SWING.simLive({putt:isP,banner,hud,cnt,onDrop:drop,onUndo:undo,onPalm:() => { const near = dist(ball(),pinOf(st().k))<60; if (!near) return callout('Erst am Grün'); slope(!SIM.slopeOn); if (SIM.slopeOn) { callout('Gefälle'); say(['gefaelle']); } },cb:m => { const sh = fromSwing(m); SIM.lastM = m; strike(sh); }, onClose:() => { SIM.cam = false; hud(''); cnt(0); if (SIM.mode==='aim') panel(); }}); };
+/* Arme zum X: letzten Schlag zurücknehmen */
+const undo = () => { const p = SIM.prev, s = st(); if (!p || p.k!==s.k || SIM.mode!=='aim') return; s.b = p.b; s.n = p.n; s.hist.length = Math.min(s.hist.length,p.h); SIM.prev = null; C.save();
+  place(); setClub(pickClub()); R.look = null; camAim(1); callout('Schlag zurück'); say(['zurueck']); if (SIM.cam) { const c = SIM.club, isP = c[0]==='pt'; SWING.simNext?.({putt:isP,banner:`<b>${isP?'Putter':c[1]}</b><span>${fmt(dist(ball(),pinOf(s.k)))} zur Fahne</span>`}); } };
+/* Gefälle des Grüns als Farbkarte mit Pfeilen bergab, wie im Grün-Werkzeug der App */
+const GCOL = ['#a3aea9','#2fa8ff','#1f6fd1','#22c45a','#2f7d1f','#e53935','#ff8a00','#e91e8c'];
+const slope = on => { if (R.slope) { R.sc.remove(R.slope.mesh,R.slope.arr); R.slope.mesh.geometry.dispose(); R.slope = null; } SIM.slopeOn = !!on; panel(); if (!on) return;
+  const k = st().k, gi = PLATZ.ho[k].g, g = GL.find(x => x.i===gi), poly = F.gr.find(o => o.i===gi)?.c; if (!g || !poly) return;
+  const c = document.createElement('canvas'); c.width = g.w; c.height = g.h; const q = c.getContext('2d'), im = q.createImageData(g.w,g.h), arr = [];
+  for (let j=0;j<g.h;j++) for (let i=0;i<g.w;i++) { const x = g.x0+i*D.gr, y = g.y0+j*D.gr, o = ((g.h-1-j)*g.w+i)*4; if (!inP([x,y],poly)) continue; const gx = hAt(x+.5,y)-hAt(x-.5,y), gy = hAt(x,y+.5)-hAt(x,y-.5), sp = Math.hypot(gx,gy)*100, col = GCOL[Math.min(7,Math.floor(sp))];
+    im.data[o] = parseInt(col.slice(1,3),16); im.data[o+1] = parseInt(col.slice(3,5),16); im.data[o+2] = parseInt(col.slice(5,7),16); im.data[o+3] = 165;
+    if (i%3===0 && j%3===0 && sp>.7) arr.push({x,y,dx:-gx/(Math.hypot(gx,gy)||1),dy:-gy/(Math.hypot(gx,gy)||1),s:clamp(sp/3,.55,1.4)}); }
+  q.putImageData(im,0,0); const t = new T3.CanvasTexture(c); t.colorSpace = T3.SRGBColorSpace; t.magFilter = T3.LinearFilter;
+  const mesh = terrainMesh(g.w,g.h,D.gr,g.x0,g.y0,(x,y) => hAt(x,y)+.05,new T3.MeshBasicMaterial({map:t,transparent:true,depthWrite:false})); mesh.renderOrder = 4;
+  const sh = new T3.Shape([[-.28,-.07],[.08,-.07],[.08,-.17],[.3,0],[.08,.17],[.08,.07],[-.28,.07]].map(p => new T3.Vector2(...p))), ag = new T3.ShapeGeometry(sh); ag.rotateX(-Math.PI/2);
+  const A = new T3.InstancedMesh(ag,new T3.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.92,depthWrite:false}),Math.max(1,arr.length)); A.renderOrder = 5; A.frustumCulled = false;
+  R.slope = {mesh,arr:A,list:arr}; R.sc.add(mesh,A); slopeStep(0); clearTimeout(SIM.slT); SIM.slT = setTimeout(() => SIM.slopeOn && slope(false),15000); };
+const slopeStep = t => { const S = R.slope; if (!S) return; const m = new T3.Matrix4(), q = new T3.Quaternion(), up = new T3.Vector3(0,1,0);
+  S.list.forEach((a,i) => { const f = ((t*.45+i*.137)%1), x = a.x+a.dx*(f-.5)*.9, y = a.y+a.dy*(f-.5)*.9; q.setFromAxisAngle(up,Math.atan2(a.dy,a.dx)); m.compose(V(x,y,hAt(x,y)+.08),q,new T3.Vector3(a.s,1,a.s)); S.arr.setMatrixAt(i,m); });
+  S.arr.instanceMatrix.needsUpdate = true; S.arr.material.opacity = .55+.4*Math.sin(t*3)**2; };
 /* Hand öffnen: Ball fällt auf den Boden */
 const drop = () => { if (!R || SIM.mode!=='aim') return; const b = ball(), z = hAt(...b), t0 = performance.now(); const f = () => { const t = (performance.now()-t0)/1000, y = Math.max(0,1-4.9*t*t), bounce = t>.45 ? Math.abs(Math.sin((t-.45)*14))*.06*Math.exp(-(t-.45)*8) : 0;
   R.ball.position.copy(V(b[0],b[1],z+.03+(t<.45?y:bounce))); if (t<1.2) requestAnimationFrame(f); }; f(); };
@@ -429,35 +450,38 @@ const cmd = t => { const num = {zwei:2,drei:3,vier:4,'fünf':5,sechs:6,sieben:7,
   if (/links/.test(t)) { SIM.off += SIM.club[0]==='pt' ? .01 : .035; aimDraw(); return; } if (/rechts/.test(t)) { SIM.off -= SIM.club[0]==='pt' ? .01 : .035; aimDraw(); return; }
   let c = null; if (/driver/.test(t)) c = cs.find(x => x[0]==='d'); else if (/putter/.test(t)) c = PT; else if (/sand/.test(t)) c = cs.find(x => x[0]==='sw'); else if (/pitch/.test(t)) c = cs.find(x => x[0]==='pw');
   else { const m = t.match(/(eisen|holz|hybrid)\s*(\d|zwei|drei|vier|fünf|sechs|sieben|acht|neun)/); if (m) { const n = num[m[2]] || +m[2], pre = {eisen:'i',holz:'w',hybrid:'h'}[m[1]]; c = cs.find(x => x[0]===pre+n); } }
-  if (c) { setClub(c); say(c[1]); if (SIM.cam) SWING.simNext?.({banner:`<b>${c[1]}</b><span>${fmt(dist(ball(),pinOf(st().k)))} zur Fahne</span>`,putt:c[0]==='pt'}); } };
+  if (c) { setClub(c); say(['c_'+c[0]]); if (SIM.cam) SWING.simNext?.({banner:`<b>${c[1]}</b><span>${fmt(dist(ball(),pinOf(st().k)))} zur Fahne</span>`,putt:c[0]==='pt'}); } };
 
 const card = () => { document.body.classList.add('simMenu'); const s = st(), H = HOLES(), tot = H.reduce((a,h) => a+(s.card[h]||0),0), S = C.S, tg = (k,lab,v) => `<button class="simtg" data-simt="${k}" aria-pressed="${v}">${lab}</button>`;
   $('simPan').classList.add('hide');
   $('simMsg').innerHTML = `<div class="simcard"><h3>Schleife ${s.loop}</h3><div class="simloops">${'ABC'.split('').map(l => `<button data-simloop="${l}" aria-pressed="${l===s.loop}">Schleife ${l}</button>`).join('')}</div>
     <table><tr><th>Loch</th>${H.map(h => `<th>${h.slice(1)}</th>`).join('')}<th>Σ</th></tr><tr><td>Par</td>${H.map(h => `<td>${par(h)}</td>`).join('')}<td>${H.reduce((a,h) => a+par(h),0)}</td></tr><tr><td>Du</td>${H.map(h => `<td>${s.card[h]??(h===s.k&&s.n?`(${s.n})`:'')}</td>`).join('')}<td>${tot||''}</td></tr></table>
     <div class="simtgs">${tg('snd','Ton',S.snd!==false)}${tg('say','Ansagen',S.say!==false)}${tg('wind','Wind',S.simWind!==false)}${tg('pin','Fahne wechselt täglich',S.simPin!=='mitte')}${tg('q','Schatten',SIM.q==='hoch')}${tg('voice','Sprachbefehle (Test)',!!S.simVoice)}</div>
-    <div class="simtest"><span>Klänge testen</span>${['d','i7','sw','pt'].map(k => `<button data-simsnd="${k}">${{d:'Driver',i7:'Eisen',sw:'Wedge',pt:'Putter'}[k]}</button>`).join('')}<button data-simsnd="plop">Plop</button><button data-simsnd="cup">Loch</button></div>
+    <div class="simtest"><span>Putt-Stärke (falls deine Putts zu kurz oder zu lang werden)</span><button data-simpk="-">−</button><b style="min-width:64px;text-align:center;align-self:center">${Math.round((S.simPutt||1)*100)} %</b><button data-simpk="+">+</button></div>
+    <div class="simtest"><span>Klänge testen</span>${['d','i7','sw','pt'].map(k => `<button data-simsnd="${k}">${{d:'Driver',i7:'Eisen',sw:'Wedge',pt:'Putter'}[k]}</button>`).join('')}<button data-simsnd="plop">Plop</button><button data-simsnd="cup">Loch</button><button data-simsnd="voice">Stimme</button></div>
     <div class="row"><button class="btn red" data-sim="close">Weiterspielen</button><button class="btn simtap" data-sim="new">Neue Runde</button></div>
     <button class="btn simtap" data-sim="${SIM.ctp ? 'ctpend' : 'ctp'}" style="width:100%;margin-top:8px">${SIM.ctp ? 'Nächster zur Fahne beenden' : 'Spiel: Nächster zur Fahne (Par 3)'}</button><p class="simsrc">Gelände: DGM1, DGM025 und nDOM1 © LGL, www.lgl-bw.de, dl-de/by-2-0. Flächen © OpenStreetMap-Mitwirkende.</p></div>`; };
 
 const open = async () => { if (SIM.on) return; const el = $('sim'); el.classList.add('on'); document.body.classList.add('simOn'); SIM.on = true; SIM.q = C.S.simQ || 'hoch'; window.SND?.unlock();
   $('simMsg').innerHTML = '<div class="simload">Lade den Platz …</div>';
   try { T3 ||= await import('./lib/three.module.min.js'); await load(); if (!R) build(); } catch (e) { console.error(e); $('simMsg').innerHTML = '<div class="simload">3D geht auf diesem Gerät nicht.</div>'; return; }
-  size(); startHole(); cancelAnimationFrame(raf); SIM.lt = 0; loop(); loadWind(); window.SND?.ambience(true); if (C.S.simVoice) voice(true); };
+  size(); startHole(); cancelAnimationFrame(raf); SIM.lt = 0; loop(); loadWind(); window.SND?.ambience(true); window.SND?.voGet(); if (C.S.simVoice) voice(true); };
 const close = () => { SIM.on = false; SIM.meter = null; clearTimeout(SIM.autoT); cancelAnimationFrame(raf); if (SIM.cam) SWING.simStop(); SIM.cam = false; voice(false); window.SND?.ambience(false); hud(''); cnt(0); $('sim').classList.remove('on'); document.body.classList.remove('simOn','simMenu'); };
 
-document.addEventListener('click', e => { const b = e.target.closest('[data-sim],[data-simc],[data-simloop],[data-simt],[data-simsnd]'); if (!b || !SIM.on) return; const a = b.dataset.sim, S = C.S;
+document.addEventListener('click', e => { const b = e.target.closest('[data-sim],[data-simc],[data-simloop],[data-simt],[data-simsnd],[data-simpk]'); if (!b || !SIM.on) return; const a = b.dataset.sim, S = C.S;
   if (b.dataset.simc) { const c = [...bag(),PT].find(x => x[0]===b.dataset.simc); if (c) setClub(c); return; }
-  if (b.dataset.simsnd) { const k = b.dataset.simsnd; k==='plop' || k==='cup' ? window.SND?.play(k) : window.SND?.play('hit',k); return; }
+  if (b.dataset.simsnd) { const k = b.dataset.simsnd; if (k==='voice') { window.SND?.speak(['c_i7',137,'meter','daumen_s']); return; } k==='plop' || k==='cup' ? window.SND?.play(k) : window.SND?.play('hit',k); return; }
   if (b.dataset.simloop) { const s = st(); document.body.classList.remove('simMenu'); SIM.ctp = null; if (s.loop!==b.dataset.simloop) { s.loop = b.dataset.simloop; s.k = s.loop+'1'; s.b = null; s.n = 0; s.card = {}; C.save(); startHole(); } else { $('simMsg').innerHTML = ''; panel(); } return; }
   if (b.dataset.simt) { const k = b.dataset.simt, v = b.getAttribute('aria-pressed')!=='true'; b.setAttribute('aria-pressed',v);
     if (k==='snd') { S.snd = v; window.SND?.ambience(v); } else if (k==='say') S.say = v; else if (k==='wind') S.simWind = v; else if (k==='pin') { S.simPin = v ? 'tag' : 'mitte'; place(); setClub(SIM.club); }
     else if (k==='voice') { S.simVoice = v; voice(v); } else if (k==='q') setQuality(v ? 'hoch' : 'mittel'); C.save(); return; }
+  if (a==='slope') { slope(!SIM.slopeOn); return; } if (a==='undo') { undo(); return; }
+  if (b.dataset.simpk) { S.simPutt = clamp(Math.round(((S.simPutt||1)+(b.dataset.simpk==='+'?.1:-.1))*10)/10,.5,2); C.save(); card(); return; }
   if (a==='x') close(); else if (a==='cam') next(); else if (a==='go') SWING.simGo?.(); else if (a==='camoff') { SWING.simStop(); SIM.cam = false; panel(); } else if (a==='tap') tap(); else if (a==='hit') tapHit();
   else if (a==='nxt') nextHole(); else if (a==='end') { nextHole(); card(); } else if (a==='card') card(); else if (a==='close') { document.body.classList.remove('simMenu'); $('simMsg').innerHTML = ''; panel(); }
   else if (a==='ctp') ctpStart(); else if (a==='ctpgo') ctpAgain(); else if (a==='ctpend') { document.body.classList.remove('simMenu'); ctpEnd(); }
   else if (a==='ctpnext') { const c = SIM.ctp, s = st(); c.i = (c.i+1)%c.holes.length; s.k = c.holes[c.i]; s.loop = s.k[0]; s.b = null; s.n = 0; c.n = 0; c.best = null; startHole(); }
   else if (a==='new') { document.body.classList.remove('simMenu'); const s = st(); s.k = s.loop+'1'; s.b = null; s.n = 0; s.card = {}; C.save(); startHole(); } });
 
-window.SIM = {_place:() => { place(); SIM.mode = "aim"; setClub(pickClub()); R.look = null; camAim(1); }, _tap:() => tap(), _call:callout, _ctp:() => SIM.ctp, open, close, _sim:simulate, _st:st, _strike:strike, _hAt:hAt, _surf:surf, _feats:feats, _vFor:vFor, _clubP:clubP, _ball:ball, _pin:() => pinOf(st().k), _mode:() => SIM.mode, _fromSwing:fromSwing, _drop:drop, _cmd:cmd, _S:SIM, _R:() => R};
+window.SIM = {_undo:() => undo(), _slope:v => slope(v), _place:() => { place(); SIM.mode = "aim"; setClub(pickClub()); R.look = null; camAim(1); }, _tap:() => tap(), _call:callout, _ctp:() => SIM.ctp, open, close, _sim:simulate, _st:st, _strike:strike, _hAt:hAt, _surf:surf, _feats:feats, _vFor:vFor, _clubP:clubP, _ball:ball, _pin:() => pinOf(st().k), _mode:() => SIM.mode, _fromSwing:fromSwing, _drop:drop, _cmd:cmd, _S:SIM, _R:() => R};
 }
