@@ -13,7 +13,8 @@ const HOLES = () => [1,2,3,4,5,6,7,8,9].map(i => st().loop+i);
 /* ---------- Daten laden ---------- */
 let TZ, GL = [], TREES = [], FAR = null, CAN = null, W = 0, Hh = 0, LO = 0, LA = 0;
 const load = async () => { if (D) return; const r = await fetch('sim/hetzenhof.bin?v='+(window.VERS||'')); if (!r.ok) throw new Error('Daten');
-  const buf = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), u8 = new Uint8Array(buf), n = new DataView(buf).getUint32(4,true), m = JSON.parse(new TextDecoder().decode(u8.subarray(8,8+n))), o = 8+n;
+  let buf = await r.arrayBuffer(); if (new Uint8Array(buf,0,2)[0]===0x1f && new Uint8Array(buf,0,2)[1]===0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const u8 = new Uint8Array(buf), n = new DataView(buf).getUint32(4,true), m = JSON.parse(new TextDecoder().decode(u8.subarray(8,8+n))), o = 8+n;
   const i16 = (off,w,h) => { const a = new Int16Array(buf.slice(o+off,o+off+w*h*2)), out = new Float32Array(w*h); for (let j=0;j<h;j++) { let s = 0; for (let i=0;i<w;i++) { s += a[j*w+i]; out[j*w+i] = s/100; } } return out; };
   D = m; [LO,LA] = m.o; W = (m.nx-1)*m.s; Hh = (m.ny-1)*m.s; TZ = i16(m.t,m.nx,m.ny);
   GL = Object.entries(m.greens).map(([k,g]) => ({i:+k,x0:g[0],y0:g[1],w:g[2],h:g[3],m:g[4],z:i16(g[5],g[2],g[3])}));
@@ -175,7 +176,7 @@ const trees = sc => { const near = TREES.filter(t => t.inner), far = TREES.filte
   const fA = new T3.InstancedMesh(crownGeo(0),lam(),Math.max(1,far.length));
   far.forEach((t,i) => { const h0 = farH(t.x,t.y), k = ((t.x*3.1+t.y*1.7)%1+1)%1; m.compose(V(t.x,t.y,h0+t.h*.6),q,new T3.Vector3(t.r*1.1,t.h*.45,t.r*1.1)); fA.setMatrixAt(i,m); col.setHSL(.26+k*.08,.35,.2+k*.06); fA.setColorAt(i,col); });
   for (const o of [trunk,cA,cB,cC]) { o.castShadow = hi; sc.add(o); } sc.add(fA); R.treeMeshes = [trunk,cA,cB,cC]; };
-const build = () => { feats(); const r = new T3.WebGLRenderer({antialias:true,powerPreference:'high-performance'}); r.setPixelRatio(Math.min(2,devicePixelRatio)); r.outputColorSpace = T3.SRGBColorSpace;
+const build = () => { feats(); const r = new T3.WebGLRenderer({antialias:true,powerPreference:'high-performance'}); r.setPixelRatio(Math.min(1.75,devicePixelRatio)); r.outputColorSpace = T3.SRGBColorSpace;
   r.toneMapping = T3.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.shadowMap.enabled = SIM.q==='hoch'; r.shadowMap.type = T3.PCFSoftShadowMap;
   const sc = new T3.Scene(), cam = new T3.PerspectiveCamera(50,1,.05,6000); R = {r,sc,cam,parts:[]};
   /* Himmel: Verlauf, Sonne, Wolken */
@@ -270,7 +271,7 @@ const loop = () => { raf = requestAnimationFrame(loop); const now = performance.
       R.cam.position.lerp(sh.tv,E(air?2.2:1.2)); R.look = R.look.lerp(b,E(9)); }
     R.cam.lookAt(R.look); if (sh.i>=P.length-1) done(); }
   else if (SIM.mode==='over') { R.cam.position.lerp(SIM.ov.p,E(SIM.ov.fast?5:2.5)); R.look = R.look.lerp(SIM.ov.l,E(SIM.ov.fast?6:3)); R.cam.lookAt(R.look); }
-  R.r.render(R.sc,R.cam); };
+  { const c = R.cam.position, gz = hAt(c.x,-c.z)+.9; if (c.y<gz) c.y = gz; } R.r.render(R.sc,R.cam); };
 /* Ereignisse während des Flugs: Ton und Effekt */
 const fx = (e,sh) => { if (e.k==='baum') { snd('tree'); burst(e.x,e.y,e.z,'baum'); return; } if (e.k==='loch') { snd('cup'); return; } if (e.k==='roll') { if (e.s==='gruen' && sh.c[0]!=='pt') snd('roll'); return; }
   if (e.first || ['wasser','bunker'].includes(e.k)) { snd('land',e.k,e.v); burst(e.x,e.y,e.z,e.k,e.v); } else if (e.v>4) snd('land',e.k,e.v*.5); };
@@ -285,6 +286,7 @@ const strike = m => { const b = ball(), c = SIM.club, p = clubP(c), dir = aimDir
   $('simPan').classList.add('hide'); $('simMsg').innerHTML = ''; hud(''); };
 const fmt = d => d<30 ? `${d.toFixed(1).replace('.',',')} m` : `${Math.round(d)} m`;
 const done = () => { const sh = SIM.shot, r = sh.res, s = st(); SIM.mode = 'over'; R.ball.scale.setScalar(1);
+  if (SIM.ctp) return ctpDone(sh,r);
   s.n++; let pen = 0, msg = '', end = [r.end.x,r.end.y];
   if (r.lie==='wasser') { pen = 1; let q = [...sh.from]; const P = r.path; for (let i=P.length-1;i>=0;i--) { const p = [P[i][1],P[i][2]]; if (!['wasser','aus'].includes(surf(p)) && P[i][3]-hAt(...p)<.5) { q = p; break; } } end = q; msg = 'Wasser. Ein Strafschlag, du droppst am Ufer.'; }
   else if (r.lie==='aus') { pen = 1; end = sh.from; msg = 'Aus. Ein Strafschlag, nochmal von derselben Stelle.'; }
@@ -297,6 +299,22 @@ const done = () => { const sh = SIM.shot, r = sh.res, s = st(); SIM.mode = 'over
   $('simMsg').innerHTML = `<div class="simres"><b>${sh.c[0]==='pt' ? fmt(d) : `${Math.round(d)} m`}</b><span>${msg || `${lie}${sh.c[0]==='pt'?'':`, davon ${Math.round(r.carry)} m in der Luft`}`}</span><em>Noch ${fmt(rem)} zur Fahne</em></div>`;
   say(msg ? msg : `${sh.c[0]==='pt' ? '' : Math.round(d)+' Meter, '}${lie}. Noch ${rem<30 ? String(Math.round(rem*10)/10).replace('.',',') : Math.round(rem)} Meter.`);
   setTimeout(() => { if (SIM.mode!=='over') return; place(); SIM.mode = 'aim'; setClub(pickClub()); R.look = null; camAim(1); $('simMsg').innerHTML = ''; if (SIM.cam) next(); }, msg ? 4600 : 3600); };
+/* Spiel: Nächster zur Fahne. Immer vom Abschlag eines Par 3, es zählt der Abstand zur Fahne. */
+const ctpDone = (sh,r) => { const c = SIM.ctp, s = st(), pin = pinOf(s.k), wet = ['wasser','aus'].includes(r.lie), d = r.holed ? 0 : dist([r.end.x,r.end.y],pin), ok = !wet && ['gruen','loch'].includes(r.lie);
+  c.n++; if (!wet && (c.best==null || d<c.best)) { c.best = d; c.bk = s.k; } C.S.simCtp ||= {}; const rec = C.S.simCtp[s.k]; if (!wet && (rec==null || d<rec)) { C.S.simCtp[s.k] = Math.round(d*10)/10; C.save(); }
+  const P = r.path, mid = P[P.length>>1], top = Math.max(...P.map(q => q[3]));
+  SIM.ov = r.holed ? {p:V(pin[0]-Math.cos(sh.dir)*3.5,pin[1]-Math.sin(sh.dir)*3.5,hAt(...pin)+1.6),l:V(pin[0],pin[1],hAt(...pin)+.2),fast:1} : {p:V(r.end.x-Math.cos(sh.dir)*14,r.end.y-Math.sin(sh.dir)*14,Math.max(hAt(r.end.x,r.end.y),hAt(r.end.x-Math.cos(sh.dir)*14,r.end.y-Math.sin(sh.dir)*14))+9),l:V(pin[0],pin[1],hAt(...pin))};
+  if (r.holed) setTimeout(() => snd('cheer',1.6),300); else if (d<3) setTimeout(() => snd('cheer',.6),300); else if (wet) snd('miss');
+  const best = c.best==null ? '–' : fmt(c.best), all = C.S.simCtp[s.k];
+  $('simMsg').innerHTML = `<div class="simin">${r.holed ? `<div class="conf">${Array.from({length:70},(_,i) => `<i style="--x:${Math.random()*100}%;--d:${(Math.random()*.6).toFixed(2)}s;--c:${['#ffe66b','#ff4b26','#9ff0b0','#fff'][i%4]}"></i>`).join('')}</div>` : ''}
+    <span>Nächster zur Fahne · ${s.k} · Versuch ${c.n}</span><b>${r.holed ? 'Hole in One' : wet ? LIE[r.lie] : fmt(d)}</b><em>${r.holed ? 'Unglaublich!' : wet ? 'Zählt nicht' : ok ? 'auf dem Grün' : `im ${LIE[r.lie]}`}</em>
+    <p>Bester heute: ${best}${all!=null ? ` · Rekord auf ${s.k}: ${fmt(all)}` : ''}</p><div class="row"><button class="btn red" data-sim="ctpgo">Nochmal</button><button class="btn simtap" data-sim="ctpnext">Anderes Par 3</button></div><button class="btn simtap" data-sim="ctpend" style="width:100%;margin-top:8px">Spiel beenden</button></div>`;
+  say(r.holed ? 'Hole in One!' : wet ? LIE[r.lie] : `${String(Math.round(d*10)/10).replace('.',',')} Meter zur Fahne.`);
+  if (SIM.cam) { clearTimeout(SIM.autoT); SIM.autoT = setTimeout(() => SIM.on && SIM.ctp && ctpAgain(),5000); } };
+const ctpAgain = () => { clearTimeout(SIM.autoT); const s = st(); s.b = null; s.n = 0; $('simMsg').innerHTML = ''; place(); SIM.mode = 'aim'; setClub(pickClub()); R.look = null; camAim(1); if (SIM.cam) next(); };
+const ctpStart = () => { const s = st(), ps = [...'ABC'].flatMap(l => [1,2,3,4,5,6,7,8,9].map(i => l+i)).filter(h => par(h)===3); SIM.ctp = {prev:{k:s.k,b:s.b,n:s.n,loop:s.loop},holes:ps,i:Math.max(0,ps.findIndex(h => h[0]===s.loop)),n:0,best:null};
+  s.k = ps[SIM.ctp.i]; s.loop = s.k[0]; s.b = null; s.n = 0; document.body.classList.remove('simMenu'); startHole(); };
+const ctpEnd = () => { const p = SIM.ctp?.prev, s = st(); SIM.ctp = null; clearTimeout(SIM.autoT); if (p) Object.assign(s,p); C.save(); startHole(); };
 const NAMES = {'-3':'Albatros','-2':'Eagle','-1':'Birdie','0':'Par','1':'Bogey','2':'Doppel-Bogey'};
 const holeOut = () => { const s = st(), k = s.k, n = s.n, d = n-par(k), nm = n===1 ? 'Hole in One' : NAMES[d] || `${n} Schläge`; s.card[k] = n;
   { const p = pinOf(k), dd = SIM.shot.dir, q = [p[0]-Math.cos(dd)*3.5+Math.cos(dd+1.57)*1.2,p[1]-Math.sin(dd)*3.5+Math.sin(dd+1.57)*1.2]; SIM.ov = {p:V(q[0],q[1],hAt(...q)+1.6),l:V(p[0],p[1],hAt(...p)+.2),fast:1}; } C.save();
@@ -313,7 +331,7 @@ const startHole = () => { feats(); place(); SIM.mode = 'aim'; setClub(pickClub()
 const windTxt = d => { const w = wind(); if (!SIM.wind || C.S.simWind===false || Math.hypot(...w)<.5) return ''; const a = Math.atan2(w[1],w[0])-d;
   return `<span class="simw" title="Wind, Pfeil zeigt die Richtung relativ zum Ziel"><svg viewBox="0 0 24 24" width="22" height="22" style="transform:rotate(${-a*180/Math.PI+90}deg)"><path d="M12 3l6 9h-4v9h-4v-9H6z" fill="currentColor"/></svg>${Math.round(SIM.wind.kmh)}</span>`; };
 const panel = () => { if (!SIM.club) return; const s = st(), k = s.k, b = ball(), rem = dist(b,pinOf(k)), lie = surf(b), c = SIM.club, isP = c[0]==='pt';
-  $('simTop').innerHTML = `<button data-sim="x" aria-label="Simulator schließen">✕</button><span><b>${k}</b> Par ${par(k)}</span>${windTxt(aimDir())}<span>Schlag ${s.n+1}</span><button data-sim="card">Menü</button>`;
+  $('simTop').innerHTML = `<button data-sim="x" aria-label="Simulator schließen">✕</button><span><b>${k}</b> Par ${par(k)}</span>${windTxt(aimDir())}<span>${SIM.ctp ? `Zur Fahne` : `Schlag ${s.n+1}`}</span><button data-sim="card">Menü</button>`;
   const clubs = [...bag(),PT].filter(x => isP ? x[0]==='pt' || cr(x)<90 : x[0]!=='pt');
   let hint = ''; if (isP) { const g = grad(...b), d = aimDir(), side = -g[0]*Math.sin(d)+g[1]*Math.cos(d), dz = hAt(...pinOf(k))-hAt(...b);
     hint = `${Math.abs(dz)<.05 ? 'fast eben' : dz>0 ? `${Math.round(dz*100)} cm bergauf` : `${Math.round(-dz*100)} cm bergab`}${Math.abs(side)>.006 ? `, läuft nach ${side>0?'rechts':'links'}` : ''}`; }
@@ -374,7 +392,8 @@ const card = () => { document.body.classList.add('simMenu'); const s = st(), H =
     <table><tr><th>Loch</th>${H.map(h => `<th>${h.slice(1)}</th>`).join('')}<th>Σ</th></tr><tr><td>Par</td>${H.map(h => `<td>${par(h)}</td>`).join('')}<td>${H.reduce((a,h) => a+par(h),0)}</td></tr><tr><td>Du</td>${H.map(h => `<td>${s.card[h]??(h===s.k&&s.n?`(${s.n})`:'')}</td>`).join('')}<td>${tot||''}</td></tr></table>
     <div class="simtgs">${tg('snd','Ton',S.snd!==false)}${tg('say','Ansagen',S.say!==false)}${tg('wind','Wind',S.simWind!==false)}${tg('pin','Fahne wechselt täglich',S.simPin!=='mitte')}${tg('q','Schatten',SIM.q==='hoch')}${tg('voice','Sprachbefehle (Test)',!!S.simVoice)}</div>
     <div class="simtest"><span>Klänge testen</span>${['d','i7','sw','pt'].map(k => `<button data-simsnd="${k}">${{d:'Driver',i7:'Eisen',sw:'Wedge',pt:'Putter'}[k]}</button>`).join('')}<button data-simsnd="plop">Plop</button><button data-simsnd="cup">Loch</button></div>
-    <div class="row"><button class="btn red" data-sim="close">Weiterspielen</button><button class="btn simtap" data-sim="new">Neue Runde</button></div><p class="simsrc">Gelände: DGM1, DGM025 und nDOM1 © LGL, www.lgl-bw.de, dl-de/by-2-0. Flächen © OpenStreetMap-Mitwirkende.</p></div>`; };
+    <div class="row"><button class="btn red" data-sim="close">Weiterspielen</button><button class="btn simtap" data-sim="new">Neue Runde</button></div>
+    <button class="btn simtap" data-sim="${SIM.ctp ? 'ctpend' : 'ctp'}" style="width:100%;margin-top:8px">${SIM.ctp ? 'Nächster zur Fahne beenden' : 'Spiel: Nächster zur Fahne (Par 3)'}</button><p class="simsrc">Gelände: DGM1, DGM025 und nDOM1 © LGL, www.lgl-bw.de, dl-de/by-2-0. Flächen © OpenStreetMap-Mitwirkende.</p></div>`; };
 
 const open = async () => { if (SIM.on) return; const el = $('sim'); el.classList.add('on'); document.body.classList.add('simOn'); SIM.on = true; SIM.q = C.S.simQ || 'hoch'; window.SND?.unlock();
   $('simMsg').innerHTML = '<div class="simload">Lade den Platz …</div>';
@@ -385,13 +404,15 @@ const close = () => { SIM.on = false; SIM.meter = null; clearTimeout(SIM.autoT);
 document.addEventListener('click', e => { const b = e.target.closest('[data-sim],[data-simc],[data-simloop],[data-simt],[data-simsnd]'); if (!b || !SIM.on) return; const a = b.dataset.sim, S = C.S;
   if (b.dataset.simc) { const c = [...bag(),PT].find(x => x[0]===b.dataset.simc); if (c) setClub(c); return; }
   if (b.dataset.simsnd) { const k = b.dataset.simsnd; k==='plop' || k==='cup' ? window.SND?.play(k) : window.SND?.play('hit',k); return; }
-  if (b.dataset.simloop) { const s = st(); document.body.classList.remove('simMenu'); if (s.loop!==b.dataset.simloop) { s.loop = b.dataset.simloop; s.k = s.loop+'1'; s.b = null; s.n = 0; s.card = {}; C.save(); startHole(); } else { $('simMsg').innerHTML = ''; panel(); } return; }
+  if (b.dataset.simloop) { const s = st(); document.body.classList.remove('simMenu'); SIM.ctp = null; if (s.loop!==b.dataset.simloop) { s.loop = b.dataset.simloop; s.k = s.loop+'1'; s.b = null; s.n = 0; s.card = {}; C.save(); startHole(); } else { $('simMsg').innerHTML = ''; panel(); } return; }
   if (b.dataset.simt) { const k = b.dataset.simt, v = b.getAttribute('aria-pressed')!=='true'; b.setAttribute('aria-pressed',v);
     if (k==='snd') { S.snd = v; window.SND?.ambience(v); } else if (k==='say') S.say = v; else if (k==='wind') S.simWind = v; else if (k==='pin') { S.simPin = v ? 'tag' : 'mitte'; place(); setClub(SIM.club); }
     else if (k==='voice') { S.simVoice = v; voice(v); } else if (k==='q') setQuality(v ? 'hoch' : 'mittel'); C.save(); return; }
   if (a==='x') close(); else if (a==='cam') next(); else if (a==='go') SWING.simGo?.(); else if (a==='camoff') { SWING.simStop(); SIM.cam = false; panel(); } else if (a==='tap') tap(); else if (a==='hit') tapHit();
   else if (a==='nxt') nextHole(); else if (a==='end') { nextHole(); card(); } else if (a==='card') card(); else if (a==='close') { document.body.classList.remove('simMenu'); $('simMsg').innerHTML = ''; panel(); }
+  else if (a==='ctp') ctpStart(); else if (a==='ctpgo') ctpAgain(); else if (a==='ctpend') { document.body.classList.remove('simMenu'); ctpEnd(); }
+  else if (a==='ctpnext') { const c = SIM.ctp, s = st(); c.i = (c.i+1)%c.holes.length; s.k = c.holes[c.i]; s.loop = s.k[0]; s.b = null; s.n = 0; c.n = 0; c.best = null; startHole(); }
   else if (a==='new') { document.body.classList.remove('simMenu'); const s = st(); s.k = s.loop+'1'; s.b = null; s.n = 0; s.card = {}; C.save(); startHole(); } });
 
-window.SIM = {open, close, _sim:simulate, _st:st, _strike:strike, _hAt:hAt, _surf:surf, _feats:feats, _vFor:vFor, _clubP:clubP, _ball:ball, _pin:() => pinOf(st().k), _mode:() => SIM.mode, _fromSwing:fromSwing, _drop:drop, _cmd:cmd, _S:SIM, _R:() => R};
+window.SIM = {_ctp:() => SIM.ctp, open, close, _sim:simulate, _st:st, _strike:strike, _hAt:hAt, _surf:surf, _feats:feats, _vFor:vFor, _clubP:clubP, _ball:ball, _pin:() => pinOf(st().k), _mode:() => SIM.mode, _fromSwing:fromSwing, _drop:drop, _cmd:cmd, _S:SIM, _R:() => R};
 }
