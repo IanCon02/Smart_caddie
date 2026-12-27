@@ -263,12 +263,16 @@ const swLoop = () => { const v = $('swV'); let lastT = -1; const loop = () => { 
     /* Pause in der Serie: Arm über den Kopf heben und kurz halten heißt „weiter“ */
     if (SW.st==='pause') { drawSk(g,f,W,H,() => '#fff',3,.5); const up = Math.min(f.p[J.lw][1],f.p[J.rw][1]) < f.p[J.nose][1]-.15*T;
       if (up && !SW.sim) { SW.upT ||= now; if (now-SW.upT>700) { SW.upT = 0; return swArm('Bereit für den nächsten Schwung'); } } else SW.upT = 0;
+      /* In der Schläger-Auswahl: Arm waagerecht zur Seite. Rechter Arm zur eigenen Rechten = nächster Schläger. */
+      if (SW.sim?.isClub?.()) { const P = f.p, ext = (w,s) => Math.abs(P[w][0]-P[s][0])>.7*T && Math.abs(P[w][1]-P[s][1])<.4*T && P[w][2]>.4, rr = ext(J.rw,J.rs), ll = ext(J.lw,J.ls), dir = rr && !ll ? 1 : ll && !rr ? -1 : 0;
+        if (dir && dir!==SW.armDir) { SW.armT ||= now; if (now-SW.armT>280) { SW.armDir = dir; SW.armT = 0; SW.sim.onClubStep?.(dir); } } else if (!dir) { SW.armDir = 0; SW.armT = 0; } }
       /* Arme zum X gekreuzt: Handgelenke vertauscht, Ellbogen nicht, beide Hände über der Hüfte */
       if (SW.sim) { const P = f.p, sx = Math.sign(P[J.ls][0]-P[J.rs][0]), cross = (P[J.lw][0]-P[J.rw][0])*sx<-.02 && (P[J.le][0]-P[J.re][0])*sx>.04 && P[J.lw][1]<hipM(f)[1]-.1*T && P[J.rw][1]<hipM(f)[1]-.1*T && P[J.lw][2]>.4 && P[J.rw][2]>.4;
         if (cross) { SW.xT ||= now; if (now-SW.xT>650 && now-(SW.xDone||0)>2500) { SW.xDone = now; SW.xT = 0; window.SND?.play('miss'); SW.sim.onUndo?.(); } } else SW.xT = 0; }
       if (now-(SW.gT||0)>200) { SW.gT = now; gestOf(v,f).then(x => { if (SW.st!=='pause') return; const k = x?.k;
-        SW.th = k==='Thumb_Up' ? (SW.th||0)+1 : 0; if (SW.th>=2) { SW.th = 0; window.SND?.play('ready'); return swArm(SW.sim ? (SW.sim.putt ? 'Stell dich zum Putten hin' : 'Stell dich an den Ball') : 'Bereit für den nächsten Schwung'); }
+        SW.th = k==='Thumb_Up' ? (SW.th||0)+1 : 0; if (SW.th>=2 && SW.sim?.isClub?.()) { SW.th = 0; SW.sim.onClub(false); SW.thLock = now; return; } if (SW.th>=2 && now-(SW.thLock||0)<1800) SW.th = 0; if (SW.th>=2) { SW.th = 0; window.SND?.play('ready'); return swArm(SW.sim ? (SW.sim.putt ? 'Stell dich zum Putten hin' : 'Stell dich an den Ball') : 'Bereit für den nächsten Schwung'); }
         if (k==='Open_Palm' && x.high && SW.sim && now-(SW.palm||0)>2500) { SW.palmN = (SW.palmN||0)+1; if (SW.palmN>=2) { SW.palm = now; SW.palmN = 0; SW.sim.onPalm?.(); } } else if (k!=='Open_Palm') SW.palmN = 0;
+        if (k==='Closed_Fist' && x.high && SW.sim && !SW.sim.isClub?.()) { SW.fistH = (SW.fistH||0)+1; if (SW.fistH>=2) { SW.fistH = 0; SW.sim.onClub?.(true); } } else if (k!=='Closed_Fist') SW.fistH = 0;
         if (k==='Closed_Fist' && x.low) SW.fist = now; else if (k==='Open_Palm' && x.low && now-(SW.fist||0)<2500 && now-(SW.drop||0)>2000) { SW.drop = now; SW.fist = 0; window.SND?.play('plop'); SW.sim?.onDrop?.(); swStat(SW.sim ? 'Ball liegt. Daumen hoch zum Schlagen' : 'Ball liegt'); } }); } return; }
     drawSk(g,f,W,H,() => SW.st==='rec' ? '#ff4b26' : '#fff',3.5,.85); SW.buf.push(f); SW.buf = SW.buf.filter(x => now-x.t<(SW.st==='rec'?27000:2500)); if (SW.st==='wait' && !SW.sim && window.CAD.S.swMode==='clean') liveGuide(g,f,W,H);
     const calm = ms => { const b = SW.buf.filter(x => now-x.t<ms); return b.length>6 && b.every(x => dst(hands(x),hands(f))<.07*T); };
